@@ -124,10 +124,28 @@ namespace aspect
       internal::Assembly::CopyData::StokesSystem<dim> &data
         = dynamic_cast<internal::Assembly::CopyData::StokesSystem<dim>&> (data_base);
 
-      // In time step 0 the boundary does not move.
-      if (this->get_timestep_number() == 0 || this->get_timestep() == 0.0
-          || stefan_boundary_ids.empty())
+      if (stefan_boundary_ids.empty())
         return;
+
+      // In time step 0 the time step size is not known yet (it is computed
+      // from the solution of this step), so the term would vanish. It is
+      // then computed with the largest time step the first step may take
+      // instead. Otherwise the Stokes system of time step 0 is singular if
+      // nothing but the load on this boundary holds the domain in place
+      // vertically, for example a shell floating on an ocean with a free
+      // surface on top.
+      double time_step = this->get_timestep();
+      double front_weight = current_front_weight;
+      if (this->get_timestep_number() == 0 || time_step == 0.0)
+        {
+          time_step = std::min (this->get_parameters().maximum_first_time_step,
+                                this->get_parameters().maximum_time_step);
+          front_weight = 1.0;
+          AssertThrow (time_step < 1e100,
+                       ExcMessage ("The `Linearize boundary load' option of the `stefan' "
+                                   "mesh deformation plugin needs a finite `Maximum time "
+                                   "step' or `Maximum first time step'."));
+        }
 
       const typename DoFHandler<dim>::active_cell_iterator cell (&this->get_triangulation(),
                                                                  scratch.finite_element_values.get_cell()->level(),
@@ -164,7 +182,7 @@ namespace aspect
       std::vector<Tensor<1,dim>> computed_front_velocities (n_face_q_points);
       std::vector<Tensor<1,dim>> reference_flow_velocities (n_face_q_points);
 
-      const double front_weight_times_dt = current_front_weight * this->get_timestep();
+      const double front_weight_times_dt = front_weight * time_step;
 
       for (const unsigned int face_no : cell->face_indices())
         if (cell->face(face_no)->at_boundary()
@@ -761,7 +779,13 @@ namespace aspect
                              "otherwise the coupling iterations diverge. The term vanishes when "
                              "the coupling iterations have converged. It requires "
                              "`Include flow velocity' and has no effect on free slip "
-                             "boundaries.");
+                             "boundaries. In time step 0, whose time step size is not "
+                             "known yet, the term is computed with the `Maximum first "
+                             "time step' (or the `Maximum time step' if that is smaller), "
+                             "which then has to be finite. This also keeps the Stokes "
+                             "system of time step 0 from being singular when only the "
+                             "load on this boundary holds the domain in place, for "
+                             "example for a floating ice shell with a free surface.");
           prm.declare_entry ("Density outside the boundary", "0.",
                              Patterns::Double (0.),
                              "The density of the material on the other side of the moving "

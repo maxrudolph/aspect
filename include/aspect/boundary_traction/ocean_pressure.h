@@ -40,6 +40,19 @@ namespace aspect
      * larger, which pushes the boundary back up if the fluid is denser
      * than the material above it.
      *
+     * Optionally, the reference height $z_\text{ref}$ is computed instead
+     * of prescribed, such that the fluid floats the domain in isostatic
+     * balance: the upward force of the fluid pressure on the boundary
+     * equals the weight of the domain. This assumes that no other boundary
+     * carries any of the weight (for example a free surface on top and
+     * free slip side walls) and a vertical gravity. The reference height is
+     * computed at the start of the model run (and again when the run is
+     * resumed from a checkpoint) and then stays fixed: the fluid is an
+     * infinite reservoir in hydrostatic equilibrium. Since the Stokes
+     * equations are a force balance, the mean pressure of the fluid on the
+     * boundary then carries the weight of the domain at all times, i.e.
+     * there is no mean overpressure.
+     *
      * @ingroup BoundaryTractions
      */
     template <int dim>
@@ -58,10 +71,32 @@ namespace aspect
         void
         parse_parameters (ParameterHandler &prm) override;
 
+        /**
+         * Compute the isostatic reference height if it is requested and
+         * has not been computed yet.
+         */
+        void
+        update () override;
+
       private:
+        /**
+         * Return the reference height for which the upward force of the
+         * fluid pressure on the boundaries this plugin is used for equals
+         * the weight of the domain.
+         */
+        double
+        compute_isostatic_reference_height () const;
+
         double fluid_density;
         double reference_height;
         double reference_pressure;
+
+        /**
+         * Whether the reference height is computed from isostatic balance
+         * instead of prescribed, and whether it has been computed.
+         */
+        bool isostatic_reference_height;
+        bool have_isostatic_reference_height;
     };
   }
 }

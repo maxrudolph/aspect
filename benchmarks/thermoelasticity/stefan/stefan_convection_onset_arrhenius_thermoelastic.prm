@@ -1,0 +1,191 @@
+# As stefan_convection_onset_arrhenius.prm (a thickening ice shell with a
+# Stefan base, the ocean pressure on the base and an Arrhenius viscosity),
+# but the ice is a Maxwell viscoelastic material with an elastic
+# (thermoelastic) volume change, as in ../ice_shell_convection_arrhenius.prm:
+#   div u = -kappa Dp/Dt + alpha DT/Dt.
+# There is still no plastic yielding.
+#
+# The viscoelastic rheology comes from the visco plastic model (Arrhenius
+# diffusion creep as before, shear modulus 3.5 GPa), and the density,
+# compressibility and thermal expansion from the simple compressible model
+# (compressibility 1.11e-10 1/Pa, i.e. a bulk modulus of 9 GPa). The
+# density, thermal expansivity, specific heat and thermal conductivity are
+# those of stefan_convection_onset_arrhenius.prm, so the conductive Stefan
+# solution is the same. (The density parameters in the Visco Plastic
+# subsection of that file are not used here.)
+#
+# The elastic stresses start at zero. Ice that freezes onto the base enters
+# the domain through the moving bottom boundary, and it enters with zero
+# stress.
+#
+# The Stefan front is coupled with a predictor and one corrector in each
+# time step (`Maximum number of coupling iterations' = 2), which matched
+# the fully converged coupling closely in the model without elasticity.
+#
+# Boundary conditions: the pressure enters the mass conservation equation,
+# so its absolute value matters, and the shell has to float.
+# - The top is a free surface: the normal traction, including the pressure,
+#   is zero there. (In stefan_convection_onset_ocean.prm the top is a fixed
+#   free-slip wall, which carries part of the weight of the shell.)
+# - The ocean pushes on the base with its hydrostatic pressure
+#   rho_w g (h_sl - y), where h_sl is the height to which the water would
+#   rise in a hole through the shell. The sides are free slip, so with a
+#   free top only the ocean pressure holds the shell up. Since the Stokes
+#   equations are a force balance, the mean ocean pressure on the base
+#   therefore always equals the weight of the shell per unit width: the
+#   mean overpressure (ocean pressure minus lithostatic pressure at the
+#   base) is zero. Locally, basal topography makes the ocean pressure
+#   differ from the weight of the ice column above, and stresses in the
+#   shell carry the difference.
+# - Changing h_sl only changes where the shell floats. It is computed at
+#   the start (`Use isostatic reference height') so that the initial shell
+#   floats in isostatic balance (about 0.925 h0 = 7.4 km above the base,
+#   since the mean density of the cold ice is about 925 kg/m^3), and then
+#   stays fixed. Otherwise the shell would start with a net force on it,
+#   and it would move by the imbalance divided by rho_w g dt in the first
+#   time step.
+# - Only dt-dependent terms (the free surface stabilization and the
+#   linearized ocean load on the base) hold the shell in place vertically
+#   within a time step. In time step 0 the time step is not known yet; the
+#   Stefan plugin then uses the `Maximum time step' for its term, which
+#   keeps the first Stokes system from being singular.
+# The ocean is an infinite reservoir: the ocean pressure does not depend on
+# how much water froze. A closed, compressible ocean, whose pressure rises
+# as it freezes, is not modeled.
+
+include stefan_convection_onset_arrhenius.prm
+
+set Output directory          = output-stefan_convection_onset_arrhenius_thermoelastic
+set Use operator splitting    = true
+
+# The elasticity of the visco plastic model requires an iterated nonlinear
+# solver scheme. As in ../ice_shell_convection.prm, the relative Stokes
+# residual levels off at 1e-5 to 1e-4 because of round-off in the direct
+# solver with the large viscosity contrast.
+set Nonlinear solver scheme    = iterated Advection and Stokes
+set Max nonlinear iterations   = 20
+set Nonlinear solver tolerance = 1e-4
+
+# The convection onset runs take many thousands of time steps.
+subsection Checkpointing
+  set Steps between checkpoint = 500
+end
+
+subsection Solver parameters
+  subsection Operator splitting parameters
+    set Reaction solver type                   = fixed step
+    set Reaction time step                     = 1e9 # larger than any Stokes time step
+    set Reaction time steps per advection step = 1
+  end
+end
+
+subsection Formulation
+  set Formulation          = custom
+  set Mass conservation    = thermoelastic compression
+  set Temperature equation = real density
+  set Enable elasticity    = true
+end
+
+subsection Boundary velocity model
+  set Tangential velocity boundary indicators = left, right
+end
+
+subsection Boundary traction model
+  subsection Ocean pressure
+    set Use isostatic reference height = true
+    set Reference pressure             = 0
+  end
+end
+
+subsection Mesh deformation
+  set Mesh deformation boundary indicators = top: free surface, bottom: stefan
+
+  subsection Free surface
+    set Surface velocity projection = normal
+    # As in ../ice_shell_convection.prm: full stabilization against the
+    # overshooting of the surface topography.
+    set Free surface stabilization theta = 1
+  end
+
+  subsection Stefan
+    set Maximum number of coupling iterations = 2
+  end
+end
+
+subsection Discretization
+  set Composition polynomial degree                = 2
+  set Use discontinuous composition discretization = true
+end
+
+# The density of the simple compressible model is referenced to the
+# adiabatic temperature profile, which starts at this temperature and
+# increases by less than 1 K over the depth of the shell.
+set Adiabatic surface temperature = 273
+
+subsection Compositional fields
+  set Number of fields = 3
+  set Names of fields  = ve_stress_xx, ve_stress_yy, ve_stress_xy
+  set Types of fields  = stress, stress, stress
+end
+
+subsection Initial composition model
+  set List of model names = function
+
+  subsection Function
+    set Variable names      = x, y
+    set Function expression = 0; 0; 0
+  end
+end
+
+# New ice enters through the base with zero stress. With the discontinuous
+# discretization the boundary values are only used where material flows in.
+subsection Boundary composition model
+  set Fixed composition boundary indicators = bottom
+  set List of model names = function
+
+  subsection Function
+    set Variable names      = x, y
+    set Function expression = 0; 0; 0
+  end
+end
+
+subsection Material model
+  set Model name = compositing
+
+  subsection Compositing
+    set Viscosity                      = visco plastic
+    set Reaction terms                 = visco plastic
+    set Density                        = simple compressible
+    set Compressibility                = simple compressible
+    set Thermal expansion coefficient  = simple compressible
+    set Specific heat                  = simple compressible
+    set Thermal conductivity           = simple compressible
+    set Entropy derivative pressure    = simple compressible
+    set Entropy derivative temperature = simple compressible
+  end
+
+  subsection Visco Plastic
+    set Elastic shear moduli        = 3.5e9
+    set Use fixed elastic time step = false
+    set Fixed elastic time step     = 1e3
+  end
+
+  subsection Simple compressible model
+    set Reference density             = 917
+    set Reference specific heat       = 2000
+    set Reference compressibility     = 1.11e-10
+    set Thermal expansion coefficient = 1e-4
+    set Thermal conductivity          = 2.25
+  end
+end
+
+subsection Postprocess
+  set List of postprocessors = domain volume statistics, velocity statistics, \
+                               temperature statistics, heat flux statistics, \
+                               pressure statistics, composition statistics, topography, \
+                               visualization
+
+  subsection Visualization
+    set List of output variables = heat flux map, material properties, strain rate
+  end
+end
