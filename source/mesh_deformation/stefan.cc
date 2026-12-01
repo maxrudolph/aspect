@@ -105,7 +105,8 @@ namespace aspect
           assemblers.stokes_system.push_back(
             std::make_unique<StefanBoundaryLoadAssembler<dim>> (*this));
           assemblers.stokes_system_assembler_on_boundary_face_properties.needed_update_flags |=
-            (update_values | update_quadrature_points | update_normal_vectors | update_JxW_values);
+            (update_values | update_gradients | update_quadrature_points |
+             update_normal_vectors | update_JxW_values);
         });
     }
 
