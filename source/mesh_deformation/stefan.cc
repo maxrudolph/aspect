@@ -71,6 +71,7 @@ namespace aspect
       current_timestep_number(numbers::invalid_unsigned_int),
       current_timestep_size(0.),
       have_old_velocities(false),
+      have_older_front_velocity(false),
       current_front_weight(1.),
       have_last_solution(false),
       solved_timestep_number(numbers::invalid_unsigned_int),
@@ -93,6 +94,7 @@ namespace aspect
       {
         current_timestep_number = numbers::invalid_unsigned_int;
         have_old_velocities = false;
+        have_older_front_velocity = false;
         have_computed_front_velocity = false;
         have_last_solution = false;
       });
@@ -456,6 +458,8 @@ namespace aspect
             {
               // The previous time step was completed: its front velocity at
               // the end of the step, and the velocity the boundary moved with.
+              older_front_velocity = old_front_velocity;
+              have_older_front_velocity = true;
               old_front_velocity = computed_front_velocity;
               old_mesh_velocity = mesh_velocity;
               have_old_velocities = true;
@@ -467,6 +471,7 @@ namespace aspect
               // condition was computed after the solve in time step 0.
               old_front_velocity = computed_front_velocity;
               have_old_velocities = false;
+              have_older_front_velocity = false;
             }
           else
             {
@@ -476,13 +481,32 @@ namespace aspect
               // consistent boundary flux.
               compute_front_velocity (false, old_front_velocity);
               have_old_velocities = false;
+              have_older_front_velocity = false;
             }
         }
 
       // The front velocity used in this time step: the velocity at the
       // start of the step for the explicit scheme, and the first guess for
-      // the velocity at the end of the step for the implicit schemes.
+      // the velocity at the end of the step for the implicit schemes. The
+      // first guess is either the velocity at the start of the step, or
+      // extrapolated linearly from the last two time steps,
+      //   V_{n+1} = V_n + omega (V_n - V_{n-1}),  omega = dt/dt_old.
       front_velocity = old_front_velocity;
+      if (time_stepping != FrontTimeStepping::forward_Euler
+          && extrapolate_first_guess
+          && have_older_front_velocity
+          && this->get_old_timestep() > 0.0)
+        {
+          const double omega = this->get_timestep() / this->get_old_timestep();
+          const IndexSet &locally_owned = old_front_velocity.locally_owned_elements();
+          LinearAlgebra::Vector extrapolated (locally_owned, this->get_mpi_communicator());
+          LinearAlgebra::Vector older (locally_owned, this->get_mpi_communicator());
+          extrapolated = old_front_velocity;
+          older = older_front_velocity;
+          extrapolated *= (1.0 + omega);
+          extrapolated.add (-omega, older);
+          front_velocity = extrapolated;
+        }
 
       current_timestep_number = timestep_number;
       current_timestep_size = this->get_timestep();
@@ -709,6 +733,17 @@ namespace aspect
                              "time step. Later iterations use Aitken's dynamic relaxation. "
                              "Values below one make the first iteration more robust for very "
                              "long time steps.");
+          prm.declare_entry ("Extrapolate first guess", "true",
+                             Patterns::Bool (),
+                             "For the implicit time stepping schemes: whether the first guess "
+                             "for the front velocity at the end of a time step is extrapolated "
+                             "linearly from the front velocities at the end of the two previous "
+                             "time steps. Otherwise it is the front velocity at the end of the "
+                             "previous time step. Together with a small `Maximum number of "
+                             "coupling iterations' (for example two, i.e. a predictor and one "
+                             "corrector solve), this makes the implicit schemes almost as cheap "
+                             "as the explicit one, at the cost of not iterating the coupling to "
+                             "convergence.");
           prm.declare_entry ("Include flow velocity", "true",
                              Patterns::Bool (),
                              "Whether to add the normal component of the flow velocity "
@@ -783,6 +818,7 @@ namespace aspect
           coupling_tolerance = prm.get_double ("Coupling tolerance");
           max_coupling_iterations = prm.get_integer ("Maximum number of coupling iterations");
           initial_relaxation_factor = prm.get_double ("Initial relaxation factor");
+          extrapolate_first_guess = prm.get_bool ("Extrapolate first guess");
 
           prm.enter_subsection ("External heat flux");
           {

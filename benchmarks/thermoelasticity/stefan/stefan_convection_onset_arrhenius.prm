@@ -25,17 +25,6 @@ include stefan_convection_onset_ocean.prm
 
 set Output directory = output-stefan_convection_onset_arrhenius
 
-# With the low basal viscosity, basal topography relaxes under the ocean
-# pressure within about 10 years, much faster than a time step, and the
-# coupling iterations level off at a relative change of about 1e-5 instead
-# of reaching the default tolerance (1e-6). A relative change of 1e-4 in
-# the front velocity changes the thickness by millimeters per time step.
-subsection Mesh deformation
-  subsection Stefan
-    set Coupling tolerance = 1e-4
-  end
-end
-
 subsection Material model
   set Model name = visco plastic
 
@@ -60,15 +49,5 @@ subsection Material model
     # no plastic yielding
     set Cohesions                                = 1e30
     set Angles of internal friction              = 0
-  end
-end
-
-subsection Postprocess
-  subsection Visualization
-    set List of output variables = heat flux map, material properties
-
-    subsection Material properties
-      set List of material properties = viscosity, density
-    end
   end
 end

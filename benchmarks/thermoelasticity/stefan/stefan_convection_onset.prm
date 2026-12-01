@@ -129,7 +129,11 @@ subsection Postprocess
 
   subsection Visualization
     set Time between graphical output = 2.5e5
-    set List of output variables      = heat flux map
+    set List of output variables      = heat flux map, material properties
     set Output mesh velocity          = true
+
+    subsection Material properties
+      set List of material properties = viscosity, density
+    end
   end
 end

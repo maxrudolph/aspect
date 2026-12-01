@@ -175,6 +175,10 @@ namespace aspect
          *
          * old_front_velocity: the velocity at the end of the previous time step.
          *
+         * older_front_velocity: the velocity at the end of the time step
+         * before that, used to extrapolate the first guess for the front
+         * velocity of an implicit time step.
+         *
          * old_mesh_velocity: the velocity with which the boundary moved during
          * the previous time step, needed by BDF2.
          *
@@ -186,6 +190,7 @@ namespace aspect
          */
         mutable LinearAlgebra::Vector front_velocity;
         mutable LinearAlgebra::Vector old_front_velocity;
+        mutable LinearAlgebra::Vector older_front_velocity;
         mutable LinearAlgebra::Vector old_mesh_velocity;
         mutable LinearAlgebra::Vector computed_front_velocity;
         mutable LinearAlgebra::Vector mesh_velocity;
@@ -200,6 +205,7 @@ namespace aspect
         mutable unsigned int current_timestep_number;
         mutable double current_timestep_size;
         mutable bool have_old_velocities;
+        mutable bool have_older_front_velocity;
 
         /**
          * The change of the boundary velocity over the time step per unit
@@ -237,6 +243,13 @@ namespace aspect
         double coupling_tolerance;
         unsigned int max_coupling_iterations;
         double initial_relaxation_factor;
+
+        /**
+         * Whether the first guess for the front velocity of an implicit time
+         * step is extrapolated linearly from the two previous time steps
+         * (otherwise it is the front velocity of the previous time step).
+         */
+        bool extrapolate_first_guess;
 
         /**
          * Latent heat of fusion (J/kg).
