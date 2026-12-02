@@ -461,6 +461,85 @@ namespace aspect
 
 
     template <int dim>
+    std::pair<double,double>
+    Stefan<dim>::compute_freezing_rates (const bool use_consistent_boundary_flux) const
+    {
+      const bool use_cbf = use_consistent_boundary_flux
+                           && heat_flux_method == HeatFluxMethod::consistent_boundary_flux
+                           && this->get_timestep_number() > 0;
+
+      LinearAlgebra::BlockVector boundary_heat_flux;
+      if (use_cbf)
+        boundary_heat_flux = Postprocess::internal::compute_dirichlet_boundary_heat_flux_solution_vector(*this);
+
+      const QGauss<dim-1> face_quadrature(this->get_parameters().temperature_degree+1);
+      FEFaceValues<dim> fe_face_values (this->get_mapping(),
+                                        this->get_fe(),
+                                        face_quadrature,
+                                        update_values | update_gradients |
+                                        update_quadrature_points |
+                                        update_normal_vectors | update_JxW_values);
+      const unsigned int n_face_q_points = fe_face_values.n_quadrature_points;
+
+      std::vector<Tensor<1,dim>> temperature_gradients (n_face_q_points);
+      std::vector<double> outward_heat_flux (n_face_q_points);
+      MaterialModel::MaterialModelInputs<dim> in (n_face_q_points, this->n_compositional_fields());
+      MaterialModel::MaterialModelOutputs<dim> out (n_face_q_points, this->n_compositional_fields());
+
+      double local_rates[2] = {0., 0.};
+      for (const auto &cell : this->get_dof_handler().active_cell_iterators())
+        if (cell->is_locally_owned() && cell->at_boundary())
+          for (const unsigned int face_no : cell->face_indices())
+            if (cell->face(face_no)->at_boundary()
+                &&
+                stefan_boundary_ids.find(cell->face(face_no)->boundary_id()) != stefan_boundary_ids.end())
+              {
+                fe_face_values.reinit (cell, face_no);
+                fe_face_values[this->introspection().extractors.temperature]
+                .get_function_gradients (this->get_solution(), temperature_gradients);
+                if (use_cbf)
+                  fe_face_values[this->introspection().extractors.temperature]
+                  .get_function_values (boundary_heat_flux, outward_heat_flux);
+
+                in.reinit (fe_face_values, cell, this->introspection(), this->get_solution());
+                in.requested_properties = MaterialModel::MaterialProperties::equation_of_state_properties |
+                                          MaterialModel::MaterialProperties::thermal_conductivity;
+                this->get_material_model().evaluate (in, out);
+
+                for (unsigned int q=0; q<n_face_q_points; ++q)
+                  {
+                    const double conducted_flux = (use_cbf
+                                                   ?
+                                                   -outward_heat_flux[q]
+                                                   :
+                                                   out.thermal_conductivities[q] *
+                                                   (temperature_gradients[q] * fe_face_values.normal_vector(q)));
+                    const double mass_flux = (conducted_flux - external_heat_flux.value(fe_face_values.quadrature_point(q)))
+                                             / latent_heat;
+                    local_rates[0] += mass_flux / out.densities[q] * fe_face_values.JxW(q);
+                    local_rates[1] += mass_flux * fe_face_values.JxW(q);
+                  }
+              }
+
+      double rates[2];
+      Utilities::MPI::sum (ArrayView<const double>(local_rates, 2),
+                           this->get_mpi_communicator(),
+                           ArrayView<double>(rates, 2));
+      return {rates[0], rates[1]};
+    }
+
+
+
+    template <int dim>
+    double
+    Stefan<dim>::get_front_weight () const
+    {
+      return current_front_weight;
+    }
+
+
+
+    template <int dim>
     void
     Stefan<dim>::start_new_timestep () const
     {

@@ -17,6 +17,7 @@
 
 #include <aspect/material_model/interface.h>
 #include <aspect/material_model/rheology/constant_viscosity.h>
+#include <aspect/material_model/thermal_conductivity/tosi_stackhouse.h>
 #include <aspect/simulator_access.h>
 
 namespace aspect
@@ -123,6 +124,12 @@ namespace aspect
          * This variable is read from the parameter file through a parameter called 'Thermal conductivity'.
          */
         double k_value;
+
+        /**
+         * The pressure- and temperature-dependent thermal conductivity, if
+         * it is used instead of the constant value k_value.
+         */
+        std::unique_ptr<ThermalConductivity::TosiStackhouse<dim>> thermal_conductivity;
 
         /**
          * The constant rheology model.

@@ -50,6 +50,9 @@ namespace aspect
           for (unsigned int c=0; c<in.composition[i].size(); ++c)
             out.reaction_terms[i][c] = 0.0;
         }
+
+      if (thermal_conductivity)
+        thermal_conductivity->evaluate(in, out);
     }
 
 
@@ -80,6 +83,24 @@ namespace aspect
                              Patterns::Double (0.),
                              "The value of the thermal conductivity $k$. "
                              "Units: \\si{\\watt\\per\\meter\\per\\kelvin}.");
+          prm.declare_entry ("Thermal conductivity formulation", "constant",
+                             Patterns::Selection("constant|p-T-dependent"),
+                             "Which law is used to compute the thermal conductivity. "
+                             "The `constant' law uses the value of `Thermal conductivity'. "
+                             "The `p-T-dependent' law is the formulation of Tosi et al. "
+                             "(2013) and Stackhouse et al. (2015) that the `steinberger' "
+                             "material model uses as well, with the parameters `Thermal "
+                             "conductivity transition depths', `Reference thermal "
+                             "conductivities', `Pressure dependencies of thermal "
+                             "conductivity', `Reference temperatures for thermal "
+                             "conductivity', `Thermal conductivity exponents', `Saturation "
+                             "prefactors' and `Maximum thermal conductivity' in this "
+                             "subsection. For example, a single layer (no transition "
+                             "depths) with a reference conductivity of 1, no pressure "
+                             "dependence, a reference temperature $T_0$, an exponent of 1 "
+                             "and no saturation gives $k = T_0/T$, a common law for ice "
+                             "($T_0 = 651$~K).");
+          ThermalConductivity::TosiStackhouse<dim>::declare_parameters(prm);
           prm.declare_entry ("Reference specific heat", "1250.",
                              Patterns::Double (0.),
                              "The value of the specific heat $C_p$. "
@@ -117,6 +138,15 @@ namespace aspect
           reference_compressibility  = prm.get_double ("Reference compressibility");
 
           constant_rheology.parse_parameters(prm);
+
+          if (prm.get ("Thermal conductivity formulation") == "p-T-dependent")
+            {
+              thermal_conductivity = std::make_unique<ThermalConductivity::TosiStackhouse<dim>>();
+              thermal_conductivity->initialize_simulator (this->get_simulator());
+              thermal_conductivity->parse_parameters(prm);
+            }
+          else
+            thermal_conductivity.reset();
         }
         prm.leave_subsection();
       }
@@ -129,6 +159,8 @@ namespace aspect
       this->model_dependence.thermal_conductivity = NonlinearDependence::none;
       this->model_dependence.density = NonlinearDependence::none;
 
+      if (thermal_conductivity)
+        this->model_dependence.thermal_conductivity = NonlinearDependence::temperature | NonlinearDependence::pressure;
       if (thermal_alpha != 0)
         this->model_dependence.density |= NonlinearDependence::temperature;
       if (reference_compressibility != 0)

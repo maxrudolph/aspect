@@ -120,6 +120,38 @@ namespace aspect
         assemble_boundary_load_linearization (internal::Assembly::Scratch::ScratchBase<dim>   &scratch,
                                               internal::Assembly::CopyData::CopyDataBase<dim> &data) const;
 
+        /**
+         * Compute the rates at which freezing adds volume and mass to the
+         * domain on the boundaries this plugin moves, from the current
+         * solution on the current mesh: the integrals over these boundaries
+         * of the normal front velocity relative to the material,
+         * $(k \nabla T \cdot \mathbf n - q_\text{ext})/(\rho L)$, and of
+         * $\rho$ times it. Negative rates mean melting. The first entry of
+         * the returned pair is the volume rate, the second the mass rate.
+         *
+         * If @p use_consistent_boundary_flux is true and the plugin is set
+         * up to compute the heat flux with the consistent boundary flux
+         * method, that method is used. It needs the temperature of the
+         * current time step, so it can only be used right after the
+         * temperature has been solved for, and not in time step 0.
+         */
+        std::pair<double,double>
+        compute_freezing_rates (const bool use_consistent_boundary_flux) const;
+
+        /**
+         * Return the change of the displacement of the boundary over the
+         * current time step per unit change of the front velocity at the
+         * end of the time step: one for backward Euler,
+         * $(1+\omega)/(1+2\omega)$ for BDF2 and zero for forward Euler. The
+         * displacement of the boundary over the time step is $\Delta t$ times
+         * this weight times the front velocity at the end of the time step,
+         * plus $\Delta t$ times one minus this weight times the velocity with
+         * which the boundary moved in the previous time step (for BDF2 and
+         * backward Euler).
+         */
+        double
+        get_front_weight () const;
+
       private:
         /**
          * Compute the front velocity on the boundaries this plugin is

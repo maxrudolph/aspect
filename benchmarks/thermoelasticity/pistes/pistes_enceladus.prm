@@ -1,0 +1,301 @@
+# A thickening, initially stress free viscoelastic ice shell on a closed,
+# freezing ocean: the Enceladus case of PISTES (Rudolph et al., 2022,
+# Cooling crusts create concomitant cryovolcanic cracks, GRL 49,
+# e2021GL094421) without failure, computed by pistes_no_failure.m.
+#
+# The shell (outer radius Ro = 252 km, initially h0 = 2 km thick) cools
+# from the surface (100 K) and freezes at its base (270 K). Water expands
+# as it freezes, so the closed ocean below the shell (between the base and
+# the rocky core at Rc = 92 km) pressurizes, and the shell is pushed
+# outward. The overpressure is computed by the `ocean pressure' boundary
+# traction (`Use closed ocean'), from the volume and mass frozen onto the
+# base (taken from the `stefan' mesh deformation plugin), the radial motion
+# of the base, and the compressibility of the ocean (4e-10 1/Pa).
+#
+# The problem is spherically symmetric, so the model is a narrow radial
+# column (a chunk 0.02 x 0.02 degrees wide) with free slip side walls, as
+# cooling_ice_shell.prm. The side walls carry the tangential (hoop)
+# stresses with which the shell resists the overpressure.
+#
+# Boundary conditions:
+# - top: a free surface at 100 K.
+# - base: a Stefan front at 270 K (latent heat 334 kJ/kg) on which the ocean
+#   pushes with the lithostatic pressure of the shell plus the overpressure.
+#   The reference height of the ocean pressure is recomputed every time the
+#   base moves, so that the hydrostatic part equals the weight of the
+#   column above a unit area of the base, as in PISTES, which solves for
+#   the stresses relative to the lithostatic state with sigma_r = -p_ex on
+#   the base and sigma_r = 0 at the surface.
+# - The new ice that freezes onto the base enters with zero stress.
+#
+# Material properties (those of PISTES):
+# - Maxwell viscoelastic ice with Young's modulus E = 5 GPa and Poisson
+#   ratio 0.3, i.e. a shear modulus of 1.923 GPa and a compressibility of
+#   2.4e-10 1/Pa, and a linear thermal expansivity of 3e-5 1/K (volumetric
+#   9e-5 1/K), with the thermoelastic compression formulation.
+# - The viscosity mu_b exp(Q (Tb - T) / (R Tb T)) of Nimmo (2004) with
+#   mu_b = 1e14 Pa s and Q = 40 kJ/mol: diffusion creep in the visco
+#   plastic model with A = 0.5 exp(Q / (R Tb)) / mu_b.
+# - Density 900 kg/m^3 at the melting temperature (the simple compressible
+#   model makes the colder ice up to 1.5% denser, PISTES does not),
+#   specific heat 2100 J/kg/K, thermal conductivity k = 651/T W/m/K, the
+#   ocean has a density of 1000 kg/m^3, and gravity is 0.113 m/s^2.
+#
+# The initial temperature is the Stefan solution for a shell of thickness
+# h0 with the conductivity at the melting temperature (as in PISTES):
+#   T = Ts + (Tb - Ts) erf(lambda d / h0) / erf(lambda),  lambda = 0.63645,
+# with d the depth. The model starts at the Stefan time of this profile,
+# t0 = 61322.5 years, and runs for 1 Myr.
+#
+# To compare with PISTES, see README.md in this directory.
+
+set Dimension                              = 3
+set Start time                             = 61322.52856740667
+set End time                               = 1061322.52856740667
+set Use years instead of seconds           = true
+set Maximum time step                      = 1e4
+set Maximum first time step                = 245
+set Output directory                       = output-pistes_enceladus
+set Pressure normalization                 = no
+set Surface pressure                       = 0
+set Adiabatic surface temperature          = 270
+set Use operator splitting                 = true
+
+# The elasticity of the visco plastic model requires an iterated nonlinear
+# solver scheme. The overpressure of the closed ocean is part of the
+# nonlinear iterations as well.
+set Nonlinear solver scheme                = iterated Advection and Stokes
+set Max nonlinear iterations               = 30
+set Nonlinear solver tolerance             = 1e-5
+set Nonlinear solver failure strategy      = continue with next timestep
+
+subsection Time stepping
+  set List of model names = function
+
+  subsection Function
+    # Time steps grow in proportion to time, as in PISTES (where they are
+    # limited by the grid spacing, which grows with the thickness).
+    set Function expression = 0.004 * time
+  end
+end
+
+subsection Solver parameters
+  subsection Operator splitting parameters
+    set Reaction solver type                   = fixed step
+    set Reaction time step                     = 1e9 # larger than any Stokes time step
+    set Reaction time steps per advection step = 1
+  end
+
+  subsection Stokes solver parameters
+    set Stokes solver type = direct solver
+  end
+end
+
+subsection Formulation
+  set Formulation          = custom
+  set Mass conservation    = thermoelastic compression
+  set Temperature equation = real density
+  set Enable elasticity    = true
+end
+
+subsection Geometry model
+  set Model name = chunk
+
+  subsection Chunk
+    set Chunk inner radius      = 250e3
+    set Chunk outer radius      = 252e3
+    set Chunk minimum longitude = -0.01
+    set Chunk maximum longitude = 0.01
+    set Chunk minimum latitude  = -0.01
+    set Chunk maximum latitude  = 0.01
+    set Radius repetitions      = 64
+    set Longitude repetitions   = 1
+    set Latitude repetitions    = 1
+  end
+end
+
+subsection Mesh refinement
+  set Initial global refinement          = 0
+  set Initial adaptive refinement        = 0
+  set Time steps between mesh refinement = 0
+end
+
+subsection Discretization
+  set Stokes velocity polynomial degree            = 2
+  set Temperature polynomial degree                = 2
+  set Composition polynomial degree                = 2
+  set Use discontinuous composition discretization = true
+end
+
+subsection Mesh deformation
+  set Mesh deformation boundary indicators = outer: free surface, inner: stefan
+
+  # The default (`auto') mapping order for the curved chunk is 4. With it,
+  # and with 2, inverting the mapping (in the reaction terms of the
+  # elasticity) fails after a few tens of time steps, apparently from
+  # round-off: the cells are tens of meters in size, 250 km from the
+  # origin. Across the 87 m wide column, the sphere deviates from a plane
+  # by 4 mm, so a linear mapping is accurate enough.
+  set Mesh deformation mapping order = 1
+
+  subsection Free surface
+    set Surface velocity projection      = normal
+    set Free surface stabilization theta = 1
+  end
+
+  subsection Stefan
+    set Latent heat of fusion                 = 3.34e5
+    set Linearize boundary load               = true
+    set Density outside the boundary          = 1000
+    set Maximum number of coupling iterations = 2
+
+    subsection External heat flux
+      set Function expression = 0
+    end
+  end
+end
+
+subsection Boundary velocity model
+  set Tangential velocity boundary indicators = west, east, south, north
+end
+
+subsection Boundary traction model
+  set Prescribed traction boundary indicators = inner: ocean pressure
+
+  subsection Ocean pressure
+    set Fluid density                         = 1000
+    set Use isostatic reference height        = true
+    set Recompute isostatic reference height  = true
+    set Use closed ocean                      = true
+    set Ocean compressibility                 = 4e-10
+    set Ocean floor height                    = 92e3
+  end
+end
+
+subsection Boundary temperature model
+  set Fixed temperature boundary indicators = inner, outer
+  set List of model names = spherical constant
+
+  subsection Spherical constant
+    set Inner temperature = 270
+    set Outer temperature = 100
+  end
+end
+
+subsection Initial temperature model
+  set List of model names = function
+
+  subsection Function
+    set Coordinate system   = spherical
+    set Variable names      = r, phi, theta
+    set Function constants  = Ro=252e3, h0=2e3, lambda=0.6364506555590214, erfl=0.631920804235325, \
+                              Ts=100, Tb=270, \
+                              p=0.3275911, a1=0.254829592, a2=-0.284496736, a3=1.421413741, \
+                              a4=-1.453152027, a5=1.061405429
+    set Function expression = if(r < Ro - h0, Tb, \
+                              Ts + (Tb-Ts)/erfl * \
+                              (1 - (1/(1+p*(lambda*(Ro-r)/h0)))*(a1 + (1/(1+p*(lambda*(Ro-r)/h0)))*(a2 + (1/(1+p*(lambda*(Ro-r)/h0)))*(a3 + (1/(1+p*(lambda*(Ro-r)/h0)))*(a4 + (1/(1+p*(lambda*(Ro-r)/h0)))*a5)))) \
+                                   * exp(-(lambda*(Ro-r)/h0)*(lambda*(Ro-r)/h0))))
+  end
+end
+
+subsection Compositional fields
+  set Number of fields = 6
+  set Names of fields  = ve_stress_xx, ve_stress_yy, ve_stress_zz, ve_stress_xy, ve_stress_xz, ve_stress_yz
+  set Types of fields  = stress, stress, stress, stress, stress, stress
+end
+
+subsection Initial composition model
+  set List of model names = function
+
+  subsection Function
+    set Function expression = 0; 0; 0; 0; 0; 0
+  end
+end
+
+# New ice enters through the base with zero stress. With the discontinuous
+# discretization the boundary values are only used where material flows in.
+subsection Boundary composition model
+  set Fixed composition boundary indicators = inner
+  set List of model names = function
+
+  subsection Function
+    set Function expression = 0; 0; 0; 0; 0; 0
+  end
+end
+
+subsection Gravity model
+  set Model name = radial constant
+
+  subsection Radial constant
+    set Magnitude = 0.113
+  end
+end
+
+subsection Material model
+  set Model name = compositing
+
+  subsection Compositing
+    set Viscosity                      = visco plastic
+    set Reaction terms                 = visco plastic
+    set Density                        = simple compressible
+    set Compressibility                = simple compressible
+    set Thermal expansion coefficient  = simple compressible
+    set Specific heat                  = simple compressible
+    set Thermal conductivity           = simple compressible
+    set Entropy derivative pressure    = simple compressible
+    set Entropy derivative temperature = simple compressible
+  end
+
+  subsection Visco Plastic
+    set Viscous flow law                          = diffusion
+    set Prefactors for diffusion creep            = 2.737061642961051e-07
+    set Activation energies for diffusion creep   = 40e3
+    set Activation volumes for diffusion creep    = 0
+    set Grain size exponents for diffusion creep  = 0
+    set Minimum viscosity                         = 1e10
+    set Maximum viscosity                         = 1e32
+    set Cohesions                                 = 1e30
+    set Angles of internal friction               = 0
+    set Elastic shear moduli                      = 1.923076923076923e9
+    set Use fixed elastic time step               = false
+    set Fixed elastic time step                   = 245
+    set Densities                                 = 900
+  end
+
+  subsection Simple compressible model
+    set Reference density             = 900
+    set Reference specific heat       = 2100
+    set Reference compressibility     = 2.4e-10
+    set Thermal expansion coefficient = 9e-5
+
+    # k = 651/T
+    set Thermal conductivity formulation             = p-T-dependent
+    set Thermal conductivity transition depths       =
+    set Reference thermal conductivities             = 1
+    set Pressure dependencies of thermal conductivity = 0
+    set Reference temperatures for thermal conductivity = 651
+    set Thermal conductivity exponents               = 1
+    set Saturation prefactors                        = 0
+  end
+end
+
+subsection Postprocess
+  set List of postprocessors = domain volume statistics, temperature statistics, heat flux statistics, \
+                               pressure statistics, topography, visualization
+
+  subsection Visualization
+    # output every time step, for the comparison with PISTES at given times
+    set Time between graphical output = 0
+    # The `stress' output is the total stress of the current time step
+    # (positive in compression); the ve_stress fields hold the deviatoric
+    # stress of the previous time step.
+    set List of output variables      = material properties, stress
+    set Point-wise stress and strain  = true
+    set Output mesh velocity          = true
+
+    subsection Material properties
+      set List of material properties = viscosity, density, thermal conductivity
+    end
+  end
+end
