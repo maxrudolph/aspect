@@ -285,9 +285,60 @@ namespace aspect
             return normalized_spherical_normal;
           }
 
-        // If it is not a horizontal face, just use the machinery of the
-        // base class.
-        return Manifold<dim>::normal_vector(face, p);
+        // Otherwise the face is a "vertical" face of constant longitude or
+        // (in 3d) constant latitude, and its normal vector is the direction
+        // of the gradient of that coordinate. We compute it analytically
+        // rather than with the machinery of the base class: that one builds
+        // the normal from the vectors between 'p' and the vertices of the
+        // face, which become nearly collinear if 'p' lies outside the face.
+        // This happens with mesh deformation, when the evaluation points come
+        // from the deformed mesh, but the vertices of the face are those of
+        // the undeformed one: a mesh that has moved radially by more than a
+        // cell height then gets wrong normal vectors on the side boundaries.
+        //
+        // Find the angular coordinate that is constant on the face.
+        std::array<Point<dim>, max_n_vertices_per_face> chart_vertices;
+        for (unsigned int i = 0; i < face->n_vertices(); ++i)
+          chart_vertices[i] = this->pull_back(face->vertex(i));
+
+        unsigned int constant_coordinate = 1;
+        if (dim == 3)
+          {
+            std::array<double, 2> spread {};
+            for (unsigned int c = 1; c < 3; ++c)
+              for (unsigned int i = 1; i < face->n_vertices(); ++i)
+                spread[c-1] = std::max(spread[c-1],
+                                       std::abs(chart_vertices[i][c] - chart_vertices[0][c]));
+            constant_coordinate = (spread[0] <= spread[1] ? 1 : 2);
+          }
+
+        double constant_value = 0;
+        for (unsigned int i = 0; i < face->n_vertices(); ++i)
+          constant_value += chart_vertices[i][constant_coordinate];
+        constant_value /= face->n_vertices();
+
+        Tensor<1, dim> normal;
+        if (constant_coordinate == 1)
+          {
+            // constant longitude
+            normal[0] = -std::sin(constant_value);
+            normal[1] = std::cos(constant_value);
+          }
+        else
+          {
+            // constant latitude: the normal also depends on the longitude of 'p'
+            const double longitude = this->pull_back(p)[1];
+            normal[0] = -std::sin(constant_value) * std::cos(longitude);
+            normal[1] = -std::sin(constant_value) * std::sin(longitude);
+            normal[2] = std::cos(constant_value);
+          }
+
+        // Orient the normal vector like the one of the base class at the
+        // center of the face, which lies on the face.
+        if (normal * Manifold<dim>::normal_vector(face, face->center()) < 0)
+          normal *= -1.;
+
+        return normal;
       }
 
 

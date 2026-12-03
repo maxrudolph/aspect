@@ -1,0 +1,11 @@
+Fixed: The normal vector of the `chunk' geometry on its side boundaries
+(of constant longitude or latitude) was computed from the vertices of the
+undeformed face and the given point. With mesh deformation, the boundary
+constraints are evaluated at points of the deformed mesh, which can lie
+outside the undeformed face; once the mesh had moved by more than about a
+cell height, the normal vectors and with them the tangential velocity
+constraints on the side boundaries were wrong, and the mesh vertices on
+these boundaries drifted apart. The normal vector of the side boundaries is
+now computed analytically.
+<br>
+(Max Rudolph, 2026/12/02)
