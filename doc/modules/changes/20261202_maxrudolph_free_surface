@@ -1,0 +1,11 @@
+Fixed: The free surface mesh deformation plugin computes the mesh velocity
+on the surface by projecting the normal component of the velocity onto the
+surface. This projection also assembled the shape functions of the degrees
+of freedom that are not on the surface, which are zero there only up to
+round-off. The resulting nearly empty rows let the solver assign large
+values to these degrees of freedom, which through the round-off coupling
+changed the mesh velocity on the surface, for example by tens of meters
+between the corners of a column of cells with linear elements. The
+projection now only includes the degrees of freedom on the surface.
+<br>
+(Max Rudolph, 2026/12/02)

@@ -82,6 +82,8 @@ namespace aspect
 
       // stuff for assembling system
       std::vector<types::global_dof_index> cell_dof_indices (dofs_per_cell);
+      std::vector<unsigned int> face_dofs;
+      face_dofs.reserve(dofs_per_cell);
       Vector<double> cell_vector (dofs_per_cell);
       FullMatrix<double> cell_matrix (dofs_per_cell, dofs_per_cell);
 
@@ -154,6 +156,11 @@ namespace aspect
                 fe_face_values.reinit (cell, face_no);
                 fe_face_values[this->introspection().extractors.velocities].get_function_values(this->get_solution(), velocity_values);
 
+                face_dofs.clear();
+                for (unsigned int i=0; i<dofs_per_cell; ++i)
+                  if (fscell->get_fe().has_support_on_face(i, face_no))
+                    face_dofs.push_back(i);
+
                 cell_vector = 0;
                 cell_matrix = 0;
                 for (unsigned int q=0; q<n_face_q_points; ++q)
@@ -175,9 +182,15 @@ namespace aspect
                     for (unsigned int i=0; i<dofs_per_cell; ++i)
                       phi_u[i] = fs_fe_face_values[extract_vel].value(i,q);
 
-                    for (unsigned int i=0; i<dofs_per_cell; ++i)
+                    // Only the shape functions with support on the face enter the
+                    // projection. The others are zero on the face only up to round-off;
+                    // their tiny entries would make the matrix nearly singular in
+                    // these rows, the solver could then assign them arbitrarily
+                    // large values, and through the round-off coupling these
+                    // values would change the solution on the surface.
+                    for (const unsigned int i : face_dofs)
                       {
-                        for (unsigned int j=0; j<dofs_per_cell; ++j)
+                        for (const unsigned int j : face_dofs)
                           {
                             cell_matrix(i,j) += (phi_u[j] *
                                                  phi_u[i]) *
