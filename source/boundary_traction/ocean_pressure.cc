@@ -77,6 +77,13 @@ namespace aspect
       old_frozen_volume_rate (0.),
       old_frozen_mass_rate (0.),
       have_old_frozen_rates (false),
+      overpressure_slope (0.),
+      last_solve_overpressure (0.),
+      have_last_solve_overpressure (false),
+      previous_pair_overpressure (0.),
+      previous_pair_flux (0.),
+      have_previous_pair (false),
+      stabilization_mean_normal_velocity (0.),
       current_timestep_number (numbers::invalid_unsigned_int),
       current_timestep_size (0.),
       state_reported (true)
@@ -143,6 +150,16 @@ namespace aspect
           {
             if (solved_temperature_field)
               update_ocean_state (true);
+          });
+
+          // A new nonlinear solve (a new time step or a coupling iteration
+          // of the mesh deformation) starts from the extrapolated velocity:
+          // forget the pairs of the previous one.
+          this->get_signals().pre_nonlinear_solver.connect(
+            [this](const SimulatorAccess<dim> &)
+          {
+            have_last_solve_overpressure = false;
+            have_previous_pair = false;
           });
 
           // Report the state after each nonlinear solve. That signal is not
@@ -237,9 +254,11 @@ namespace aspect
       this->get_pcout() << "   Ocean pressure at the end of time step " << current_timestep_number
                         << ": overpressure " << overpressure
                         << " Pa, ocean volume " << ocean_volume
-                        << " m^" << dim << ", mean boundary height " << mean_boundary_height
+                        << " m^" << (spherical_closed_ocean ? 3 : dim)
+                        << ", mean boundary height " << mean_boundary_height
                         << " m, frozen volume in this time step " << frozen_volume
-                        << " m^" << dim << ", reference height " << reference_height
+                        << " m^" << (spherical_closed_ocean ? 3 : dim)
+                        << ", reference height " << reference_height
                         << " m" << std::endl;
       state_reported = true;
     }
@@ -262,9 +281,21 @@ namespace aspect
       // volumes of the columns below each piece of the boundary, radial
       // columns in spherical geometries and vertical ones otherwise), and
       // the integral of u*.n over the boundary.
+      //
+      // For a spherical ocean in a 2d model, the boundary is a great circle
+      // arc of a sphere: a piece ds of it at radius r stands for the area
+      // r ds dphi of the sphere, and the column below it for a cone. All
+      // integrals then carry the weight r, and the ocean dimension is 3. The
+      // integrals are scaled by 4 pi / Theta, with Theta the angle the
+      // boundary spans, so they are those of the whole sphere.
       const std::set<types::boundary_id> boundary_ids = get_ocean_boundary_ids();
       const bool spherical = (this->get_geometry_model().natural_coordinate_system()
                               == Utilities::Coordinates::spherical);
+      AssertThrow (!spherical_closed_ocean || spherical,
+                   ExcMessage ("`Use spherical closed ocean' in the `ocean pressure' boundary "
+                               "traction model requires a geometry whose natural coordinate "
+                               "system is spherical."));
+      const unsigned int ocean_dim = (spherical_closed_ocean ? 3 : dim);
 
       const Quadrature<dim-1> &face_quadrature = this->introspection().face_quadratures.velocities;
       FEFaceValues<dim> fe_face_values (this->get_mapping(), this->get_fe(), face_quadrature,
@@ -272,7 +303,7 @@ namespace aspect
                                         update_normal_vectors | update_JxW_values);
       std::vector<Tensor<1,dim>> velocities (face_quadrature.size());
 
-      double local_integrals[4] = {0., 0., 0., 0.}; // A, int h ds, V, int u.n ds
+      double local_integrals[5] = {0., 0., 0., 0., 0.}; // A, int h ds, V, int u.n ds, Theta
       for (const auto &cell : this->get_dof_handler().active_cell_iterators())
         if (cell->is_locally_owned() && cell->at_boundary())
           for (const unsigned int face_no : cell->face_indices())
@@ -294,28 +325,80 @@ namespace aspect
                     const double n_dot_g = fe_face_values.normal_vector(q) * g_hat;
                     const double column_volume = (spherical
                                                   ?
-                                                  (std::pow(height, dim) - std::pow(ocean_floor_height, dim))
-                                                  / (dim * std::pow(height, dim-1))
+                                                  (std::pow(height, ocean_dim) - std::pow(ocean_floor_height, ocean_dim))
+                                                  / (ocean_dim * std::pow(height, ocean_dim-1))
                                                   :
                                                   height - ocean_floor_height);
+                    const double JxW = (spherical_closed_ocean ? height : 1.0) * fe_face_values.JxW(q);
 
-                    local_integrals[0] += fe_face_values.JxW(q);
-                    local_integrals[1] += height * fe_face_values.JxW(q);
-                    local_integrals[2] += column_volume * n_dot_g * fe_face_values.JxW(q);
-                    local_integrals[3] += (velocities[q] * fe_face_values.normal_vector(q)) * fe_face_values.JxW(q);
+                    local_integrals[0] += JxW;
+                    local_integrals[1] += height * JxW;
+                    local_integrals[2] += column_volume * n_dot_g * JxW;
+                    local_integrals[3] += (velocities[q] * fe_face_values.normal_vector(q)) * JxW;
+                    if (spherical_closed_ocean)
+                      local_integrals[4] += n_dot_g / height * fe_face_values.JxW(q);
                   }
               }
 
-      double integrals[4];
-      Utilities::MPI::sum (ArrayView<const double>(local_integrals, 4),
+      double integrals[5];
+      Utilities::MPI::sum (ArrayView<const double>(local_integrals, 5),
                            this->get_mpi_communicator(),
-                           ArrayView<double>(integrals, 4));
+                           ArrayView<double>(integrals, 5));
+
+      // The mean height of the boundaries with free surface stabilization,
+      // whose normal velocity in a uniform expansion is computed below.
+      double stabilized_boundary_height = 0.0;
+      if (exclude_uniform_expansion_from_stabilization)
+        {
+          const std::set<types::boundary_id> stabilized_boundary_ids
+            = this->get_mesh_deformation_handler().get_boundary_indicators_requiring_stabilization();
+          double local_flux[2] = {0., 0.};
+          for (const auto &cell : this->get_dof_handler().active_cell_iterators())
+            if (cell->is_locally_owned() && cell->at_boundary())
+              for (const unsigned int face_no : cell->face_indices())
+                if (cell->face(face_no)->at_boundary()
+                    && stabilized_boundary_ids.find(cell->face(face_no)->boundary_id()) != stabilized_boundary_ids.end())
+                  {
+                    fe_face_values.reinit (cell, face_no);
+                    for (unsigned int q=0; q<face_quadrature.size(); ++q)
+                      {
+                        const Tensor<1,dim> gravity = this->get_gravity_model().gravity_vector(fe_face_values.quadrature_point(q));
+                        local_flux[0] += -(gravity / gravity.norm()) * fe_face_values.quadrature_point(q) * fe_face_values.JxW(q);
+                        local_flux[1] += fe_face_values.JxW(q);
+                      }
+                  }
+          double flux[2];
+          Utilities::MPI::sum (ArrayView<const double>(local_flux, 2),
+                               this->get_mpi_communicator(),
+                               ArrayView<double>(flux, 2));
+          AssertThrow (flux[1] > 0.0,
+                       ExcMessage ("`Exclude uniform expansion from free surface stabilization' in "
+                                   "the `ocean pressure' boundary traction model needs a boundary "
+                                   "with free surface stabilization."));
+          stabilized_boundary_height = flux[0] / flux[1];
+        }
+
+      // Scale the integrals of a spherical ocean to the whole sphere. The
+      // mean height is a ratio and does not need it.
+      const double mean_height = integrals[1] / integrals[0];
+      double sphere_scaling = 1.0;
+      if (spherical_closed_ocean)
+        {
+          AssertThrow (integrals[4] > 0.0,
+                       ExcMessage ("The boundary of the spherical closed ocean of the `ocean "
+                                   "pressure' boundary traction model does not span a positive "
+                                   "angle."));
+          sphere_scaling = 4. * numbers::PI / integrals[4];
+        }
+      integrals[0] *= sphere_scaling;
+      integrals[2] *= sphere_scaling;
+      integrals[3] *= sphere_scaling;
 
       boundary_area = integrals[0];
       AssertThrow (boundary_area > 0.0,
                    ExcMessage ("The closed ocean of the `ocean pressure' boundary traction "
                                "model needs a boundary to act on."));
-      mean_boundary_height = integrals[1] / boundary_area;
+      mean_boundary_height = mean_height;
       ocean_volume = integrals[2];
       AssertThrow (ocean_volume > 0.0,
                    ExcMessage ("The volume of the closed ocean of the `ocean pressure' boundary "
@@ -336,7 +419,14 @@ namespace aspect
         {
           const MeshDeformation::Stefan<dim> &stefan =
             this->get_mesh_deformation_handler().template get_matching_mesh_deformation_object<MeshDeformation::Stefan<dim>>();
-          const std::pair<double,double> rates = stefan.compute_freezing_rates (after_temperature_solve);
+          std::function<double (const Point<dim> &)> weight;
+          if (spherical_closed_ocean)
+            weight = [this, sphere_scaling](const Point<dim> &position)
+            {
+              const Tensor<1,dim> gravity = this->get_gravity_model().gravity_vector(position);
+              return sphere_scaling * (-(gravity / gravity.norm()) * position);
+            };
+          const std::pair<double,double> rates = stefan.compute_freezing_rates (after_temperature_solve, weight);
           const double front_weight = (have_old_frozen_rates ? stefan.get_front_weight() : 1.0);
           frozen_volume = dt * (front_weight * rates.first + (1.0 - front_weight) * old_frozen_volume_rate);
           frozen_mass = dt * (front_weight * rates.second + (1.0 - front_weight) * old_frozen_mass_rate);
@@ -345,10 +435,86 @@ namespace aspect
       // The water that froze no longer fills the ocean, while the ocean
       // gains the volume by which the boundary moved: by freezing and by
       // the motion of the material on it.
-      overpressure = old_overpressure
-                     + (frozen_volume - frozen_mass / fluid_density + dt * integrals[3])
-                     / (ocean_compressibility * ocean_volume);
-      overpressure_stiffness = dt * boundary_area / (ocean_compressibility * ocean_volume);
+      // The overpressure that the volume balance implies for the velocity
+      // u* of the current linearization point is p = p_0 + a Q*, with
+      // Q* = int u*.n ds.
+      const double a = dt / (ocean_compressibility * ocean_volume);
+      const double p_0 = old_overpressure
+                         + (frozen_volume - frozen_mass / fluid_density) / (ocean_compressibility * ocean_volume);
+      const double Q = integrals[3];
+
+      if (overpressure_coupling == OverpressureCoupling::local_stiffness)
+        {
+          overpressure = p_0 + a * Q;
+          overpressure_stiffness = dt * boundary_area / (ocean_compressibility * ocean_volume);
+        }
+      else
+        {
+          // Quasi-Newton: the Stokes solve sees a fixed overpressure, and
+          // Q depends on it linearly with the slope dQ/dp, which is
+          // estimated from the pairs (p, Q) of successive Stokes solves
+          // (Q < 0, since a larger overpressure pushes the boundary away
+          // from the ocean). The overpressure that satisfies the volume
+          // balance, p = p_0 + a (Q* + dQ/dp (p - p*)), with p* the
+          // overpressure with which u* was computed, is
+          //   p = (p_0 + a (Q* - dQ/dp p*)) / (1 - a dQ/dp).
+          // After a temperature solve in the iterated nonlinear solver
+          // schemes, the last Stokes solve used the overpressure set after
+          // the previous temperature solve of the same nonlinear solve.
+          overpressure_stiffness = 0.;
+          const bool have_pair = after_temperature_solve && have_last_solve_overpressure;
+          const double p_star = (have_pair ? last_solve_overpressure : old_overpressure);
+          if (have_pair)
+            {
+              if (have_previous_pair
+                  && std::abs(p_star - previous_pair_overpressure)
+                  > 1e-8 * std::max(std::abs(p_star), 1.0))
+                {
+                  const double slope = (Q - previous_pair_flux) / (p_star - previous_pair_overpressure);
+                  if (std::isfinite(slope) && slope < 0.0)
+                    overpressure_slope = slope;
+                }
+              previous_pair_overpressure = p_star;
+              previous_pair_flux = Q;
+              have_previous_pair = true;
+            }
+
+          if (overpressure_slope < 0.0)
+            overpressure = (p_0 + a * (Q - overpressure_slope * p_star))
+                           / (1.0 - a * overpressure_slope);
+          else if (have_pair)
+            // The slope is not known yet: move toward the fixed point by a
+            // small step, which gives a second pair to estimate it from.
+            overpressure = p_star + 0.1 * (p_0 + a * Q - p_star);
+          else
+            overpressure = old_overpressure;
+
+          // The mean normal velocity on the boundaries with free surface
+          // stabilization in the uniform expansion that this overpressure
+          // implies through the volume balance, Q = (p - p_0)/a. In a
+          // uniform expansion of the domain (u_r ~ r^(1-dim) for an
+          // incompressible flow in a spherical geometry, and a uniform
+          // velocity otherwise), the normal velocity on the stabilized
+          // boundary is -(R_b/R_s)^(dim-1) Q/A, with R_b and R_s the mean
+          // heights of the ocean boundary and the stabilized boundary. It is
+          // a function of the overpressure, so the quasi-Newton iteration
+          // sees a consistent response; at convergence it is the actual
+          // uniform expansion.
+          stabilization_mean_normal_velocity = 0.0;
+          if (exclude_uniform_expansion_from_stabilization && a > 0.0)
+            stabilization_mean_normal_velocity = -(spherical
+                                                   ?
+                                                   std::pow(mean_height / stabilized_boundary_height, dim-1)
+                                                   :
+                                                   1.0)
+                                                 * (overpressure - p_0) / a / boundary_area;
+
+          if (after_temperature_solve)
+            {
+              last_solve_overpressure = overpressure;
+              have_last_solve_overpressure = true;
+            }
+        }
       current_timestep_size = dt;
       state_reported = false;
     }
@@ -360,7 +526,7 @@ namespace aspect
     OceanPressure<dim>::assemble_overpressure_linearization (internal::Assembly::Scratch::ScratchBase<dim>   &scratch_base,
                                                              internal::Assembly::CopyData::CopyDataBase<dim> &data_base) const
     {
-      if (overpressure_stiffness == 0.0)
+      if (overpressure_stiffness == 0.0 && stabilization_mean_normal_velocity == 0.0)
         return;
 
       internal::Assembly::Scratch::StokesSystem<dim> &scratch
@@ -380,6 +546,58 @@ namespace aspect
       const unsigned int n_face_q_points = scratch.face_finite_element_values.n_quadrature_points;
       const unsigned int stokes_dofs_per_cell = data.local_dof_indices.size();
       std::vector<Tensor<1,dim>> linearization_velocities (n_face_q_points);
+
+      // Remove the normal velocity u_m of the uniform expansion that the
+      // current overpressure implies (see update_ocean_state()) from the
+      // free surface stabilization term
+      // -theta dt rho |g| (phi_i.g_hat) (u.n) that the mesh deformation
+      // handler assembles: add theta dt rho |g| (phi_i.g_hat) u_m to it,
+      // i.e. subtract it from the right hand side.
+      if (stabilization_mean_normal_velocity != 0.0)
+        {
+          const std::set<types::boundary_id> stabilized_boundary_ids
+            = this->get_mesh_deformation_handler().get_boundary_indicators_requiring_stabilization();
+          const double theta_dt = this->get_mesh_deformation_handler().get_free_surface_theta()
+                                  * this->get_timestep();
+          for (const unsigned int face_no : cell->face_indices())
+            if (cell->face(face_no)->at_boundary()
+                &&
+                stabilized_boundary_ids.find(cell->face(face_no)->boundary_id()) != stabilized_boundary_ids.end())
+              {
+                scratch.face_finite_element_values.reinit (cell, face_no);
+                scratch.face_material_model_inputs.reinit (scratch.face_finite_element_values,
+                                                           cell,
+                                                           introspection,
+                                                           this->get_solution());
+                scratch.face_material_model_inputs.requested_properties = MaterialModel::MaterialProperties::density;
+                this->get_material_model().evaluate (scratch.face_material_model_inputs,
+                                                     scratch.face_material_model_outputs);
+
+                for (unsigned int q=0; q<n_face_q_points; ++q)
+                  {
+                    const Tensor<1,dim> gravity
+                      = this->get_gravity_model().gravity_vector (scratch.face_finite_element_values.quadrature_point(q));
+                    const double g_norm = gravity.norm();
+                    if (g_norm == 0.0)
+                      continue;
+                    const Tensor<1,dim> g_hat = gravity / g_norm;
+                    const double pressure_perturbation = scratch.face_material_model_outputs.densities[q]
+                                                         * theta_dt * g_norm;
+                    const double JxW = scratch.face_finite_element_values.JxW(q);
+
+                    for (unsigned int i_stokes=0; i_stokes<stokes_dofs_per_cell; ++i_stokes)
+                      {
+                        const unsigned int i = introspection.stokes_dof_info[i_stokes].local_dof_index;
+                        data.local_rhs(i_stokes) -= pressure_perturbation
+                                                    * (scratch.face_finite_element_values[introspection.extractors.velocities].value(i, q) * g_hat)
+                                                    * stabilization_mean_normal_velocity * JxW;
+                      }
+                  }
+              }
+        }
+
+      if (overpressure_stiffness == 0.0)
+        return;
 
       for (const unsigned int face_no : cell->face_indices())
         if (cell->face(face_no)->at_boundary()
@@ -598,6 +816,59 @@ namespace aspect
                              Patterns::Double (0.),
                              "The compressibility of the closed ocean, $\\beta_w$. Only used "
                              "if `Use closed ocean' is set. Units: \\si{\\per\\pascal}.");
+          prm.declare_entry ("Closed ocean coupling", "quasi-Newton",
+                             Patterns::Selection ("quasi-Newton|local stiffness"),
+                             "How the overpressure of a closed ocean is coupled with the "
+                             "velocity on the boundary, on which it depends through the "
+                             "volume of the ocean. Since a closed ocean is much stiffer than "
+                             "a thin shell, it cannot simply be lagged by one nonlinear "
+                             "iteration. `quasi-Newton': each Stokes solve uses a fixed "
+                             "overpressure, and after each temperature solve of an iterated "
+                             "nonlinear solver scheme the overpressure is updated by a "
+                             "Newton step on the volume balance, with the change of the "
+                             "flux of the velocity through the boundary with the "
+                             "overpressure estimated from successive Stokes solves. `local "
+                             "stiffness': the Stokes system includes the change of the "
+                             "overpressure with the normal velocity, applied at each point "
+                             "of the boundary. This is exact for a uniform normal velocity "
+                             "(for example a narrow column with a single cell across), but "
+                             "it also resists motions of the boundary that do not change "
+                             "the volume of the ocean (topography), and with many cells "
+                             "along the boundary the nonlinear solver then converges very "
+                             "slowly.");
+          prm.declare_entry ("Exclude uniform expansion from free surface stabilization", "false",
+                             Patterns::Bool (),
+                             "Whether to remove the mean normal velocity on the boundaries "
+                             "with free surface stabilization (for example the free surface "
+                             "on top of an ice shell) from the stabilization term. The "
+                             "stabilization adds the change of the load on the surface that "
+                             "the motion of the surface over a time step causes. A uniform "
+                             "radial expansion of a shell over a closed ocean causes no such "
+                             "change, but the stabilization resists it with a stiffness of "
+                             "theta dt rho |g|, which then carries part of the overpressure "
+                             "and makes it depend on the time step. With this option, the "
+                             "normal velocity of the uniform expansion that the overpressure "
+                             "implies through the volume balance of the ocean is subtracted "
+                             "in the stabilization term, so that at convergence only the "
+                             "deviation from a uniform expansion (the topography) is "
+                             "stabilized. Only allowed with `Use closed ocean' and the "
+                             "`quasi-Newton' coupling.");
+          prm.declare_entry ("Use spherical closed ocean", "false",
+                             Patterns::Bool (),
+                             "Whether a closed ocean (see `Use closed ocean') below a 2d "
+                             "model in a spherical geometry (for example a `chunk' of an "
+                             "annulus) is a spherical shell instead of the cylindrical "
+                             "shell the 2d geometry implies. The volume of the ocean, the "
+                             "volume of the water that freezes and the volume by which the "
+                             "motion of the boundary shrinks the ocean are then computed as "
+                             "if the boundary were a great circle arc of a sphere, with a "
+                             "uniform shell over the whole sphere, so the overpressure is "
+                             "that of a spherical ocean. Everything else, including the "
+                             "isostatic reference height and the stresses with which the "
+                             "shell carries the overpressure, remains that of the 2d "
+                             "(plane strain) model. This is meant as a step toward 3d "
+                             "models. Only allowed in 2d, with a closed ocean, in a "
+                             "geometry whose natural coordinate system is spherical.");
           prm.declare_entry ("Ocean floor height", "0.",
                              Patterns::Double (),
                              "The height, measured against the direction of gravity, of the "
@@ -637,6 +908,24 @@ namespace aspect
           closed_ocean = prm.get_bool ("Use closed ocean");
           ocean_compressibility = prm.get_double ("Ocean compressibility");
           ocean_floor_height = prm.get_double ("Ocean floor height");
+          spherical_closed_ocean = prm.get_bool ("Use spherical closed ocean");
+          overpressure_coupling = (prm.get ("Closed ocean coupling") == "quasi-Newton"
+                                   ?
+                                   OverpressureCoupling::quasi_newton
+                                   :
+                                   OverpressureCoupling::local_stiffness);
+          exclude_uniform_expansion_from_stabilization
+            = prm.get_bool ("Exclude uniform expansion from free surface stabilization");
+          AssertThrow (!exclude_uniform_expansion_from_stabilization
+                       || (closed_ocean && overpressure_coupling == OverpressureCoupling::quasi_newton),
+                       ExcMessage ("`Exclude uniform expansion from free surface stabilization' "
+                                   "in the `ocean pressure' boundary traction model requires "
+                                   "`Use closed ocean' with the `quasi-Newton' coupling."));
+          AssertThrow (!spherical_closed_ocean || (closed_ocean && dim == 2),
+                       ExcMessage ("`Use spherical closed ocean' in the `ocean pressure' boundary "
+                                   "traction model requires `Use closed ocean', and is only "
+                                   "allowed in 2d (a 3d closed ocean below a spherical "
+                                   "geometry is spherical already)."));
           AssertThrow (!closed_ocean || ocean_compressibility > 0.0,
                        ExcMessage ("A closed ocean in the `ocean pressure' boundary traction "
                                    "model needs a positive `Ocean compressibility'."));

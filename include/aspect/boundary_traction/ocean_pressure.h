@@ -89,15 +89,34 @@ namespace aspect
      * stresses of the shell; in a box with vertical side walls it lifts the
      * domain instead.
      *
+     * Below a 2d model in a spherical geometry (a chunk of an annulus), the
+     * closed ocean can optionally be a spherical shell instead of a
+     * cylindrical one: the boundary is then taken to be a great circle arc
+     * of a sphere covered by a uniform shell, and the volumes above are
+     * those of the whole sphere (the integrals over the boundary are
+     * weighted with the radius and scaled by $4\pi/\Theta$, with $\Theta$
+     * the angle the boundary spans, and $V$ is the volume of a spherical
+     * shell). The rest of the model, including the stresses that carry the
+     * overpressure, remains 2d (plane strain).
+     *
      * The overpressure depends on the velocity on the boundary in the same
      * time step, and a closed ocean is much stiffer than a thin shell, so
-     * it is treated implicitly: the Stokes system includes the change of
-     * the overpressure with the local normal velocity on the boundary,
+     * it cannot simply be lagged by one nonlinear iteration. By default,
+     * each Stokes solve uses a fixed overpressure, and between the
+     * nonlinear iterations it is updated by a Newton step on the volume
+     * balance above, with the change of the flux
+     * $Q = \int_\Gamma \mathbf u \cdot \mathbf n \, ds$ with the
+     * overpressure estimated from successive Stokes solves. Alternatively,
+     * the Stokes system includes the change of the overpressure with the
+     * local normal velocity on the boundary,
      * $p_\text{ex} = p_\text{ex}^* + \frac{\Delta t A}{\beta_w V}
      * (\mathbf u - \mathbf u^*) \cdot \mathbf n$, where $A$ is the area of
      * the boundary and $\mathbf u^*$ the velocity of the current
-     * linearization point, with which $p_\text{ex}^*$ is computed. The
-     * term vanishes when the nonlinear iterations have converged.
+     * linearization point, with which $p_\text{ex}^*$ is computed. That
+     * term vanishes when the nonlinear iterations have converged, but it
+     * also resists motions of the boundary that do not change the volume
+     * of the ocean, so it converges slowly unless the boundary is a single
+     * cell wide.
      *
      * @ingroup BoundaryTractions
      */
@@ -196,6 +215,45 @@ namespace aspect
         bool closed_ocean;
         double ocean_compressibility;
         double ocean_floor_height;
+
+        /**
+         * Whether the closed ocean below a 2d model is a spherical shell
+         * instead of a cylindrical one.
+         */
+        bool spherical_closed_ocean;
+
+        /**
+         * How the overpressure is coupled with the velocity on the
+         * boundary.
+         */
+        enum class OverpressureCoupling
+        {
+          quasi_newton,
+          local_stiffness
+        } overpressure_coupling;
+
+        /**
+         * State of the quasi-Newton coupling: the estimated change of the
+         * flux of the velocity through the boundary with the overpressure
+         * (zero while unknown), the overpressure set for the last Stokes
+         * solve of the current nonlinear solve, and the previous pair of
+         * overpressure and flux.
+         */
+        double overpressure_slope;
+        double last_solve_overpressure;
+        bool have_last_solve_overpressure;
+        double previous_pair_overpressure;
+        double previous_pair_flux;
+        bool have_previous_pair;
+
+        /**
+         * Whether to remove the uniform expansion from the free surface
+         * stabilization term, and the normal velocity of the uniform
+         * expansion on the stabilized boundaries that the current
+         * overpressure implies (zero if not removed).
+         */
+        bool exclude_uniform_expansion_from_stabilization;
+        double stabilization_mean_normal_velocity;
 
         /**
          * State of a closed ocean: the overpressure used in the current

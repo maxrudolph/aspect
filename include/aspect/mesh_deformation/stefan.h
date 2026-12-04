@@ -22,6 +22,8 @@
 
 #include <deal.II/base/parsed_function.h>
 
+#include <functional>
+
 
 namespace aspect
 {
@@ -134,9 +136,14 @@ namespace aspect
          * method, that method is used. It needs the temperature of the
          * current time step, so it can only be used right after the
          * temperature has been solved for, and not in time step 0.
+         *
+         * If @p weight is given, the integrands are multiplied by it, for
+         * example to integrate over a surface of a different geometry than
+         * the boundary of the domain.
          */
         std::pair<double,double>
-        compute_freezing_rates (const bool use_consistent_boundary_flux) const;
+        compute_freezing_rates (const bool use_consistent_boundary_flux,
+                                const std::function<double (const Point<dim> &)> &weight = {}) const;
 
         /**
          * Return the change of the displacement of the boundary over the

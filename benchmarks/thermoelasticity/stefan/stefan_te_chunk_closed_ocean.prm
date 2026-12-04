@@ -1,0 +1,130 @@
+# As stefan_convection_onset_arrhenius_thermoelastic.prm (a thickening
+# thermoelastic ice shell with a Stefan base and an Arrhenius viscosity), but
+# in a 2d chunk of an annulus with the radius of Europa instead of a box, and
+# with a closed, compressible ocean below the shell that pressurizes as it
+# freezes (Manga and Wang, 2007; Rudolph et al., 2022).
+#
+# Geometry: the shell spans the same 44.6 km of arc and starts 8 km thick,
+# with the same mesh (72 x 24 cells). Its outer radius is 1561 km, and the
+# chunk is centered on the y axis (longitude 90 degrees), so the x and y
+# components of the stress are nearly the tangential and radial ones there
+# (the chunk spans 1.64 degrees). Gravity is radial with the magnitude of the
+# box models, 1.3 m/s^2.
+#
+# The ocean is treated as a spherical shell (`Use spherical closed ocean'):
+# its volume, the volume lost to freezing and the volume by which the base
+# moves are those of a uniform shell over the whole sphere, so the
+# overpressure is that of a 3d spherical ocean,
+#   dP_ex = 3 R_i^2 / (beta_w (R_i^3 - R_c^3)) (dz (rho_w - rho_i)/rho_w - du_r),
+# as in PISTES. The shell that carries the overpressure is still 2d (plane
+# strain): a cylindrical shell carries an overpressure P with a hoop stress
+# P R/h, a spherical one with P R/(2h), and it is correspondingly stiffer
+# against expansion, so the stresses from the overpressure are about twice
+# those of a spherical shell. The ocean is 100 km deep below the surface
+# (ocean floor at 1461 km radius) with a compressibility of 4e-10 1/Pa.
+#
+# The hydrostatic part of the ocean pressure is recomputed whenever the base
+# moves so that its mean equals the lithostatic pressure of the 2d column;
+# the overpressure is the pressure in excess of it (as in PISTES). The
+# ocean starts at zero overpressure.
+#
+# Coupling of the overpressure with the Stokes solve: each Stokes solve
+# uses a fixed overpressure, which a quasi-Newton step on the volume balance
+# updates between the nonlinear iterations (`Closed ocean coupling', the
+# default). The alternative, a stiffness term on the normal velocity of the
+# base in the Stokes system, also resists basal topography, and the
+# nonlinear solver then stalls with 72 cells along the base.
+#
+# The free surface stabilization (theta = 1) is needed for convergence, but
+# it resists a uniform radial expansion of the shell with a stiffness of
+# rho g dt, although such an expansion changes no load. Without
+# `Exclude uniform expansion from free surface stabilization' that spurious
+# resistance carried most of the overpressure (3-4 kPa at dt = 10 kyr,
+# falling to 0.3 kPa in a step of 92 years).
+#
+# A model with a closed ocean cannot be resumed from a checkpoint.
+
+include stefan_convection_onset_arrhenius_thermoelastic.prm
+
+set Output directory = output-stefan_te_chunk_closed_ocean
+
+subsection Checkpointing
+  set Steps between checkpoint = 0
+end
+
+subsection Geometry model
+  set Model name = chunk
+
+  subsection Chunk
+    set Chunk inner radius      = 1553e3
+    set Chunk outer radius      = 1561e3
+    set Chunk minimum longitude = 89.18148886409882
+    set Chunk maximum longitude = 90.81851113590118
+    set Longitude repetitions   = 18
+    set Radius repetitions      = 6
+  end
+end
+
+subsection Gravity model
+  set Model name = radial constant
+
+  subsection Radial constant
+    set Magnitude = 1.3
+  end
+end
+
+subsection Boundary velocity model
+  set Tangential velocity boundary indicators = west, east
+end
+
+subsection Mesh deformation
+  set Mesh deformation boundary indicators = outer: free surface, inner: stefan
+end
+
+subsection Boundary traction model
+  set Prescribed traction boundary indicators = inner: ocean pressure
+
+  subsection Ocean pressure
+    set Use isostatic reference height       = true
+    set Recompute isostatic reference height = true
+    set Use closed ocean                     = true
+    set Use spherical closed ocean           = true
+    set Exclude uniform expansion from free surface stabilization = true
+    set Ocean compressibility                = 4e-10
+    set Ocean floor height                   = 1461e3
+  end
+end
+
+subsection Boundary temperature model
+  set Fixed temperature boundary indicators = inner, outer
+  set List of model names = spherical constant
+
+  subsection Spherical constant
+    set Inner temperature = 273
+    set Outer temperature = 100
+  end
+end
+
+subsection Boundary composition model
+  set Fixed composition boundary indicators = inner
+end
+
+# The initial temperature of the box models, with the depth Ro - r and the
+# distance along the arc Ro (phi - phi0).
+subsection Initial temperature model
+  subsection Function
+    set Coordinate system   = spherical
+    set Variable names      = r, phi
+    set Function constants  = Ts=100, Tm=273, erf_lambda=0.6260743421900832, \
+                              kappa=1.2268266085059978e-06, \
+                              t0=32993054205055.06, H=8000, W=44600, dT=1, \
+                              Ro=1561e3, phi0=1.5565106125091823, \
+                              p=0.3275911, a1=0.254829592, a2=-0.284496736, \
+                              a3=1.421413741, a4=-1.453152027, a5=1.061405429, \
+                              pi=3.141592653589793
+    set Function expression = Ts + (Tm-Ts)/erf_lambda * \
+                              (1 - (1/(1+p*((Ro-r)/(2*sqrt(kappa*t0)))))*(a1 + (1/(1+p*((Ro-r)/(2*sqrt(kappa*t0)))))*(a2 + (1/(1+p*((Ro-r)/(2*sqrt(kappa*t0)))))*(a3 + (1/(1+p*((Ro-r)/(2*sqrt(kappa*t0)))))*(a4 + (1/(1+p*((Ro-r)/(2*sqrt(kappa*t0)))))*a5)))) \
+                                   * exp(-((Ro-r)/(2*sqrt(kappa*t0)))*((Ro-r)/(2*sqrt(kappa*t0))))) \
+                              + dT*cos(2*pi*Ro*(phi-phi0)/W)*sin(pi*(Ro-r)/H)
+  end
+end

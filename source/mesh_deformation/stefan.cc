@@ -462,7 +462,8 @@ namespace aspect
 
     template <int dim>
     std::pair<double,double>
-    Stefan<dim>::compute_freezing_rates (const bool use_consistent_boundary_flux) const
+    Stefan<dim>::compute_freezing_rates (const bool use_consistent_boundary_flux,
+                                         const std::function<double (const Point<dim> &)> &weight) const
     {
       const bool use_cbf = use_consistent_boundary_flux
                            && heat_flux_method == HeatFluxMethod::consistent_boundary_flux
@@ -516,8 +517,13 @@ namespace aspect
                                                    (temperature_gradients[q] * fe_face_values.normal_vector(q)));
                     const double mass_flux = (conducted_flux - external_heat_flux.value(fe_face_values.quadrature_point(q)))
                                              / latent_heat;
-                    local_rates[0] += mass_flux / out.densities[q] * fe_face_values.JxW(q);
-                    local_rates[1] += mass_flux * fe_face_values.JxW(q);
+                    const double JxW = (weight
+                                        ?
+                                        weight(fe_face_values.quadrature_point(q)) * fe_face_values.JxW(q)
+                                        :
+                                        fe_face_values.JxW(q));
+                    local_rates[0] += mass_flux / out.densities[q] * JxW;
+                    local_rates[1] += mass_flux * JxW;
                   }
               }
 
