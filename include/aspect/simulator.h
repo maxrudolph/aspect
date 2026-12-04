@@ -1,26 +1,22 @@
-/*
-  Copyright (C) 2011 - 2026 by the authors of the ASPECT code.
-
-  This file is part of ASPECT.
-
-  ASPECT is free software; you can redistribute it and/or modify
-  it under the terms of the GNU General Public License as published by
-  the Free Software Foundation; either version 2, or (at your option)
-  any later version.
-
-  ASPECT is distributed in the hope that it will be useful,
-  but WITHOUT ANY WARRANTY; without even the implied warranty of
-  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-  GNU General Public License for more details.
-
-  You should have received a copy of the GNU General Public License
-  along with ASPECT; see the file LICENSE.  If not see
-  <http://www.gnu.org/licenses/>.
-*/
+// ------------------------------------------------------
+//
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// SPDX-FileCopyrightText: Copyright (C) 2011-2026 by the ASPECT authors.
+//
+// This file is part of ASPECT.
+//
+// Detailed license information governing the source code and
+// contributions can be found in the folder LICENSES and in
+// LICENSE and CONTRIBUTING.md at the top level directory.
+//
+// ------------------------------------------------------
 
 
 #ifndef _aspect_simulator_h
 #define _aspect_simulator_h
+
+#include <fstream>
 
 #include <deal.II/base/timer.h>
 #include <deal.II/base/parameter_handler.h>
@@ -1296,10 +1292,14 @@ namespace aspect
        * so that the advection time stepping scheme will have the correct field terms
        * for the right-hand side when assembling the advection system.
        *
+       * The calling function provides a vector of the temperature field and all
+       * those compositional fields that need to be updated with the reaction results.
+       * Fields that are tracked by particles are, for example, not included.
+       *
        * This function is implemented in
        * <code>source/simulator/helper_functions.cc</code>.
        */
-      void compute_reactions ();
+      void compute_reactions (const std::vector<AdvectionField> &advection_fields_with_reactions);
 
       /**
        * Update the indicated block of the solution vector with the
@@ -1525,13 +1525,28 @@ namespace aspect
 
       /**
        * Exchange coarsen/refinement flags set between processors so that
-       * we have the correct settings on all ghost cells.
+       * we have the correct settings on all ghost cells. This does not change
+       * the flags on locally owned cells.
        *
        * This function is implemented in
        * <code>source/simulator/helper_functions.cc</code>.
        *
        */
       void exchange_refinement_flags();
+
+
+      /**
+       * Match refinement and coarsening flags on periodic partners. Ghost
+       * flags must be up to date. Return whether locally owned flags changed.
+       */
+      bool synchronize_periodic_refinement_flags();
+
+
+      /**
+       * Prepare periodic flags and mesh smoothing until both leave the
+       * locally owned flags unchanged. Ghost flags must be up to date.
+       */
+      void prepare_periodic_refinement();
 
 
       /**

@@ -1,22 +1,16 @@
-/*
-  Copyright (C) 2015 - 2026 by the authors of the ASPECT code.
-
-  This file is part of ASPECT.
-
-  ASPECT is free software; you can redistribute it and/or modify
-  it under the terms of the GNU General Public License as published by
-  the Free Software Foundation; either version 2, or (at your option)
-  any later version.
-
-  ASPECT is distributed in the hope that it will be useful,
-  but WITHOUT ANY WARRANTY; without even the implied warranty of
-  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-  GNU General Public License for more details.
-
-  You should have received a copy of the GNU General Public License
-  along with ASPECT; see the file LICENSE.  If not see
-  <http://www.gnu.org/licenses/>.
-*/
+// ------------------------------------------------------
+//
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// SPDX-FileCopyrightText: Copyright (C) 2015-2026 by the ASPECT authors.
+//
+// This file is part of ASPECT.
+//
+// Detailed license information governing the source code and
+// contributions can be found in the folder LICENSES and in
+// LICENSE and CONTRIBUTING.md at the top level directory.
+//
+// ------------------------------------------------------
 
 
 #ifndef _aspect_simulator_signals_h
@@ -306,6 +300,15 @@ namespace aspect
     boost::signals2::signal<void (const SimulatorAccess<dim> &)> post_mesh_deformation;
 
     /**
+     * A signal that is triggered after the material model has been evaluated
+     * in compute_reactions() but before the reactions are applied.
+     */
+    boost::signals2::signal<void (const SimulatorAccess<dim> &,
+                                  const MaterialModel::MaterialModelInputs<dim> &,
+                                  MaterialModel::MaterialModelOutputs<dim> &)>
+    modify_reactions;
+
+    /**
      * A signal that is triggered just before the main solver loop of a time step
      * begins. The arguments to this signal is a reference to the SimulatorAccess
      * object.
@@ -338,6 +341,12 @@ namespace aspect
      */
     boost::signals2::signal<void (Particle::Manager<dim> &)> post_restore_particles;
 
+    /**
+     * A signal that is triggered after Simulator::run() has completed. This allows
+     * plugins to perform cleanup tasks that they cannot or do not want to perform
+     * in their destructor.
+     */
+    boost::signals2::signal<void (const SimulatorAccess<dim> &)> post_simulator_run;
   };
 
 

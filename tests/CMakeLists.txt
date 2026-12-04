@@ -1,20 +1,16 @@
-# Copyright (C) 2011 - 2026 by the authors of the ASPECT code.
+# ------------------------------------------------------
+#
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# SPDX-FileCopyrightText: Copyright (C) 2011-2026 by the ASPECT authors.
 #
 # This file is part of ASPECT.
 #
-# ASPECT is free software; you can redistribute it and/or modify
-# it under the terms of the GNU General Public License as published by
-# the Free Software Foundation; either version 2, or (at your option)
-# any later version.
+# Detailed license information governing the source code and
+# contributions can be found in the folder LICENSES and in
+# LICENSE and CONTRIBUTING.md at the top level directory.
 #
-# ASPECT is distributed in the hope that it will be useful,
-# but WITHOUT ANY WARRANTY; without even the implied warranty of
-# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-# GNU General Public License for more details.
-#
-# You should have received a copy of the GNU General Public License
-# along with ASPECT; see the file LICENSE.  If not see
-# <http://www.gnu.org/licenses/>.
+# ------------------------------------------------------
 
 ################### top matter ################
 cmake_minimum_required(VERSION 3.13.4)
@@ -105,6 +101,7 @@ endfunction()
 # 4. "Enable if: ASPECT_WITH_PYTHON"
 # 5. "Enable if: ASPECT_WITH_LANDLAB"
 # 6. "Enable if: QUICK_TEST" - enable the test even if RUN_ALL_TESTS is false
+# 7. "Enable if: DEAL_II_VERSION_GTE_9_9_0"
 function(SHOULD_ENABLE_TEST _filename)
 
   file(STRINGS ${_filename} _input_lines
@@ -150,6 +147,12 @@ function(SHOULD_ENABLE_TEST _filename)
         AND NOT ASPECT_WITH_LANDLAB)
       set(_use_test OFF PARENT_SCOPE)
     endif()
+  endif()
+
+  file(STRINGS ${_filename} _input_lines
+       REGEX "Enable if: DEAL_II_VERSION_GTE_9_9_0")
+  if(NOT "${_input_lines}" STREQUAL "" AND DEAL_II_PACKAGE_VERSION VERSION_LESS 9.9.0)
+    set(_use_test OFF PARENT_SCOPE)
   endif()
 
   file(STRINGS ${_filename} _input_lines

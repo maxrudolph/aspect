@@ -1,22 +1,16 @@
-/*
-  Copyright (C) 2017 - 2026 by the authors of the ASPECT code.
-
-  This file is part of ASPECT.
-
-  ASPECT is free software; you can redistribute it and/or modify
-  it under the terms of the GNU General Public License as published by
-  the Free Software Foundation; either version 2, or (at your option)
-  any later version.
-
-  ASPECT is distributed in the hope that it will be useful,
-  but WITHOUT ANY WARRANTY; without even the implied warranty of
-  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-  GNU General Public License for more details.
-
-  You should have received a copy of the GNU General Public License
-  along with ASPECT; see the file LICENSE.  If not see
-  <http://www.gnu.org/licenses/>.
-*/
+// ------------------------------------------------------
+//
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// SPDX-FileCopyrightText: Copyright (C) 2017-2026 by the ASPECT authors.
+//
+// This file is part of ASPECT.
+//
+// Detailed license information governing the source code and
+// contributions can be found in the folder LICENSES and in
+// LICENSE and CONTRIBUTING.md at the top level directory.
+//
+// ------------------------------------------------------
 
 
 #include <aspect/simulator.h>
@@ -296,8 +290,8 @@ namespace aspect
 
               current_residual[c] = solve_advection(adv_field);
 
-              // When using the entropy formulation (See Dannberg et al., 2022 and the entropy_adiabat benchmark),
-              // each components have their own entropy fields.
+              // When using the entropy formulation (see Dannberg et al., 2022 and the entropy_adiabat benchmark),
+              // each component has their own entropy field.
               // In each nonlinear iteration, we need to interpolate the temperature field again
               // after all entropy fields are solved to ensure the temperature is consistent
               // with the entropy in the output.
@@ -314,7 +308,7 @@ namespace aspect
                   // are in fact entropies:
                   const std::vector<unsigned int> &entropy_indices = introspection.get_indices_for_fields_of_type(CompositionalFieldDescription::entropy);
 
-                  // Then determine which entropy field is the one that was computed last:
+                  // Then determine which entropy field is the one that will be computed last:
                   const unsigned int last_entropy_field_index = *std::max_element(entropy_indices.begin(), entropy_indices.end());
 
                   // If the field we are currently considering (with index 'c')
@@ -323,7 +317,18 @@ namespace aspect
                   if (c == last_entropy_field_index)
                     {
                       if (parameters.use_operator_splitting)
-                        compute_reactions ();
+                        {
+                          std::vector<AdvectionField> advection_fields;
+                          // First add the temperature field
+                          advection_fields.push_back(AdvectionField::temperature());
+                          // Then add all compositional fields that are not tracked by particles.
+                          for (unsigned int c=0; c<introspection.n_compositional_fields; ++c)
+                            {
+                              if (parameters.compositional_field_methods[c] != Parameters<dim>::AdvectionFieldMethod::particles)
+                                advection_fields.push_back(AdvectionField::composition(c));
+                            }
+                          compute_reactions (advection_fields);
+                        }
                       const AdvectionField T_field (AdvectionField::temperature());
                       interpolate_material_output_into_advection_field({T_field});
                     }

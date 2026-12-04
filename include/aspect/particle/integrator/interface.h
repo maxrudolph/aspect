@@ -1,22 +1,16 @@
-/*
- Copyright (C) 2015 - 2025 by the authors of the ASPECT code.
-
- This file is part of ASPECT.
-
- ASPECT is free software; you can redistribute it and/or modify
- it under the terms of the GNU General Public License as published by
- the Free Software Foundation; either version 2, or (at your option)
- any later version.
-
- ASPECT is distributed in the hope that it will be useful,
- but WITHOUT ANY WARRANTY; without even the implied warranty of
- MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- GNU General Public License for more details.
-
- You should have received a copy of the GNU General Public License
- along with ASPECT; see the file LICENSE.  If not see
- <http://www.gnu.org/licenses/>.
- */
+// ------------------------------------------------------
+//
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// SPDX-FileCopyrightText: Copyright (C) 2015-2025 by the ASPECT authors.
+//
+// This file is part of ASPECT.
+//
+// Detailed license information governing the source code and
+// contributions can be found in the folder LICENSES and in
+// LICENSE and CONTRIBUTING.md at the top level directory.
+//
+// ------------------------------------------------------
 
 #ifndef _aspect_particle_integrator_interface_h
 #define _aspect_particle_integrator_interface_h
@@ -52,6 +46,12 @@ namespace aspect
            * must update the particle location. Between calls to this function
            * the velocity at the updated particle positions is evaluated and
            * passed as input argument during the next call.
+           *
+           * This function must be thread-safe because it may be called
+           * concurrently on multiple particle ranges. Implementations must only
+           * modify the supplied particles and thread-local data. Any functions
+           * called in this function, including geometry-model functions, must
+           * also support concurrent calls.
            *
            * @param [in] begin_particle An iterator to the first particle to be moved.
            * @param [in] end_particle An iterator to the last particle to be moved.

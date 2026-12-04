@@ -1,22 +1,16 @@
-/*
-  Copyright (C) 2017 - 2026 by the authors of the ASPECT code.
-
-  This file is part of ASPECT.
-
-  ASPECT is free software; you can redistribute it and/or modify
-  it under the terms of the GNU General Public License as published by
-  the Free Software Foundation; either version 2, or (at your option)
-  any later version.
-
-  ASPECT is distributed in the hope that it will be useful,
-  but WITHOUT ANY WARRANTY; without even the implied warranty of
-  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-  GNU General Public License for more details.
-
-  You should have received a copy of the GNU General Public License
-  along with ASPECT; see the file LICENSE.  If not see
-  <http://www.gnu.org/licenses/>.
-*/
+// ------------------------------------------------------
+//
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// SPDX-FileCopyrightText: Copyright (C) 2017-2026 by the ASPECT authors.
+//
+// This file is part of ASPECT.
+//
+// Detailed license information governing the source code and
+// contributions can be found in the folder LICENSES and in
+// LICENSE and CONTRIBUTING.md at the top level directory.
+//
+// ------------------------------------------------------
 
 #include <algorithm>
 #include <aspect/simulator/solver/matrix_free_operators.h>
@@ -807,9 +801,15 @@ namespace aspect
             }
           else
             {
-              smoother_data_Schur[0].smoothing_range = 1e-3;
+              // The pressure mass matrix scaled by inverse diagonal has eigenvalues in
+              // [0.5^dim, 1.5^dim] for Q1 and Q2 pressure. The Lanczos eigenvalue
+              // estimate in deal.II uses a mean zero starting vector, so it misses the
+              // largest eigenvalue. Instead, we manually prescribe the eigenvalues with
+              // a safety factor:
+              smoother_data_Schur[0].max_eigenvalue = 1.2*Utilities::fixed_power<dim>(1.5);
+              smoother_data_Schur[0].smoothing_range = 1.2*Utilities::fixed_power<dim>(3.0);
+              smoother_data_Schur[0].eig_cg_n_iterations = 0;
               smoother_data_Schur[0].degree = 8;
-              smoother_data_Schur[0].eig_cg_n_iterations = 100;
             }
           smoother_data_Schur[level].preconditioner = mg_matrices_Schur_complement[level].get_matrix_diagonal_inverse();
         }
@@ -1440,9 +1440,8 @@ namespace aspect
   template <int dim, int velocity_degree>
   void StokesMatrixFreeHandlerLocalSmoothingImplementation<dim, velocity_degree>::setup_dofs()
   {
-    // Periodic boundary conditions with hanging nodes on the boundary currently
-    // cause the GMG not to converge. We catch this case early to provide the
-    // user with a reasonable error message:
+    // Local smoothing requires matching refinement levels on periodic
+    // boundaries. Check the current mesh before setting up multigrid.
     {
       bool have_periodic_hanging_nodes = false;
       for (const auto &cell : this->get_triangulation().active_cell_iterators())
@@ -1462,12 +1461,8 @@ namespace aspect
       have_periodic_hanging_nodes = (Utilities::MPI::max(have_periodic_hanging_nodes ? 1 : 0,
                                                          this->get_mpi_communicator())) == 1;
       AssertThrow(have_periodic_hanging_nodes==false,
-                  ExcMessage("The 'local smoothing' geometric multigrid solver does not "
-                             "support hanging nodes on periodic boundaries, which the "
-                             "adaptive mesh refinement has just created. Please set "
-                             "'Stokes GMG type = global coarsening' in subsection "
-                             "'Solver parameters/Stokes solver parameters' to use a "
-                             "multigrid variant that supports them."));
+                  ExcMessage("The 'local smoothing' geometric multigrid solver requires "
+                             "matching refinement levels on periodic cell pairs."));
     }
 
     // This vector will be refilled with the new MatrixFree objects below:
@@ -1574,13 +1569,52 @@ namespace aspect
       DoFRenumbering::hierarchical(dof_handler_projection);
     }
 
+    MGLevelObject<AffineConstraints<double>> explicit_level_periodicity_v;
+    bool have_explicit_level_periodicity_v = false;
+
     // Distribute multigrid DoFs and multigrid constraints
     {
       // A block
       dof_handler_v.distribute_mg_dofs();
 
+      const unsigned int n_levels = this->get_triangulation().n_global_levels();
+      explicit_level_periodicity_v.resize(0, n_levels-1);
+      for (unsigned int level=0; level<n_levels; ++level)
+        {
+#if DEAL_II_VERSION_GTE(9,7,0)
+          const IndexSet relevant_dofs =
+            DoFTools::extract_locally_relevant_level_dofs(dof_handler_v, level);
+#else
+          IndexSet relevant_dofs;
+          DoFTools::extract_locally_relevant_level_dofs(dof_handler_v, level, relevant_dofs);
+#endif
+          explicit_level_periodicity_v[level].reinit(
+            dof_handler_v.locally_owned_mg_dofs(level), relevant_dofs);
+          this->get_geometry_model().make_periodicity_constraints_on_level(
+            dof_handler_v, level, explicit_level_periodicity_v[level]);
+          explicit_level_periodicity_v[level].close();
+          have_explicit_level_periodicity_v |=
+            explicit_level_periodicity_v[level].n_constraints() > 0;
+        }
+
+      have_explicit_level_periodicity_v =
+        Utilities::MPI::max(have_explicit_level_periodicity_v ? 1 : 0,
+                            this->get_mpi_communicator()) == 1;
+
       mg_constrained_dofs_A_block.clear();
+#if DEAL_II_VERSION_GTE(9,9,0)
+      mg_constrained_dofs_A_block.initialize(dof_handler_v, MGLevelObject<IndexSet>(),
+                                             !have_explicit_level_periodicity_v);
+#else
+      AssertThrow(!have_explicit_level_periodicity_v,
+                  ExcMessage("Explicit multigrid level periodicity requires the "
+                             "API available in deal.II 9.9 or greater."));
       mg_constrained_dofs_A_block.initialize(dof_handler_v);
+#endif
+      if (have_explicit_level_periodicity_v)
+        for (unsigned int level=0; level<n_levels; ++level)
+          mg_constrained_dofs_A_block.add_user_constraints(
+            level, explicit_level_periodicity_v[level]);
 
       std::set<types::boundary_id> dirichlet_boundaries = this->get_boundary_velocity_manager().get_zero_boundary_velocity_indicators();
       for (const auto boundary_id: this->get_boundary_velocity_manager().get_prescribed_boundary_velocity_indicators())
@@ -1694,10 +1728,15 @@ namespace aspect
             DoFTools::extract_locally_relevant_level_dofs(dof_handler_v, level, relevant_dofs);
 #endif
 
-            level_constraints_v.reinit(dof_handler_v.locally_owned_mg_dofs(level), relevant_dofs);
-            for (const auto index : mg_constrained_dofs_A_block.get_boundary_indices(level))
-              level_constraints_v.constrain_dof_to_zero(index);
-            level_constraints_v.close();
+            // Keep the established level-operator setup for Cartesian
+            // periodicity and for geometries without explicit level constraints.
+            if (!have_explicit_level_periodicity_v)
+              {
+                level_constraints_v.reinit(dof_handler_v.locally_owned_mg_dofs(level), relevant_dofs);
+                for (const auto index : mg_constrained_dofs_A_block.get_boundary_indices(level))
+                  level_constraints_v.constrain_dof_to_zero(index);
+                level_constraints_v.close();
+              }
 
             const std::set<types::boundary_id> &no_flux_boundaries
               = this->get_boundary_velocity_manager().get_tangential_boundary_velocity_indicators();
@@ -1755,10 +1794,21 @@ namespace aspect
                 mg_constrained_dofs_A_block.add_user_constraints(level,
                                                                  user_level_constraints);
 
-                // let Dirichlet values win over no normal flux:
-                level_constraints_v.merge(user_level_constraints, AffineConstraints<double>::left_object_wins);
-                level_constraints_v.close();
+                if (!have_explicit_level_periodicity_v)
+                  {
+                    // Let Dirichlet values win over no normal flux.
+                    level_constraints_v.merge(user_level_constraints, AffineConstraints<double>::left_object_wins);
+                    level_constraints_v.close();
+                  }
               }
+
+            if (have_explicit_level_periodicity_v)
+              mg_constrained_dofs_A_block.merge_constraints(
+                level_constraints_v, level,
+                /*add_boundary_indices=*/true,
+                /*add_refinement_edge_indices=*/false,
+                /*add_level_constraints=*/true,
+                /*add_user_constraints=*/true);
           }
           {
 #if DEAL_II_VERSION_GTE(9,7,0)
@@ -1770,6 +1820,8 @@ namespace aspect
 
             level_constraints_p.reinit(dof_handler_p.locally_owned_mg_dofs(level), relevant_dofs);
 
+            // The pressure level operator uses empty constraints. Scalar
+            // periodicity is handled by the Schur-complement transfer.
             level_constraints_p.close();
           }
 

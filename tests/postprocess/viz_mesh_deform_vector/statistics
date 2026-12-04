@@ -1,0 +1,26 @@
+# 1: Time step number
+# 2: Time (years)
+# 3: Time step size (years)
+# 4: Number of mesh cells
+# 5: Number of Stokes degrees of freedom
+# 6: Number of temperature degrees of freedom
+# 7: Iterations for temperature solver
+# 8: Iterations for Stokes solver
+# 9: Velocity iterations in Stokes preconditioner
+# 10: Schur complement iterations in Stokes preconditioner
+# 11: Minimum topography (m)
+# 12: Maximum topography (m)
+# 13: RMS velocity (m/year)
+# 14: Max. velocity (m/year)
+# 15: Visualization file name
+ 0 0.000000000000e+00 0.000000000000e+00 664 6367 2817  0 11 13  66  0.00000000e+00 0.00000000e+00 7.13654325e-04 2.31880520e-03 output-viz_mesh_deform_vector/solution/solution-00000 
+ 1 6.753025849272e+05 6.753025849272e+05 664 6367 2817 18 42 42 233 -3.93543647e+02 8.71331744e+02 7.62600005e-04 2.17289001e-03 output-viz_mesh_deform_vector/solution/solution-00001 
+ 2 1.965130522138e+06 1.289827937211e+06 664 6367 2817 20 50 51 283 -1.93100182e+03 9.49614866e+02 1.20932475e-03 2.95980608e-03 output-viz_mesh_deform_vector/solution/solution-00002 
+ 3 2.519715668726e+06 5.545851465877e+05 664 6367 2817 14 37 37 203 -3.25253478e+02 1.53441188e+02 6.64190187e-04 1.95792384e-03 output-viz_mesh_deform_vector/solution/solution-00003 
+ 4 3.317754881110e+06 7.980392123842e+05 664 6367 2817 15 41 41 226 -2.89963900e+02 6.22688615e+02 5.18858693e-04 1.30607956e-03 output-viz_mesh_deform_vector/solution/solution-00004 
+ 5 4.842009776764e+06 1.524254895654e+06 664 6367 2817 20 52 55 285 -1.36788881e+03 6.95720812e+02 8.31999197e-04 2.04885467e-03 output-viz_mesh_deform_vector/solution/solution-00005 
+ 6 5.610759692740e+06 7.687499159755e+05 664 6367 2817 15 41 41 223 -9.67337354e+00 5.65458792e+00 3.92860195e-04 1.23255765e-03 output-viz_mesh_deform_vector/solution/solution-00006 
+ 7 6.884259970035e+06 1.273500277295e+06 664 6367 2817 18 44 44 251 -5.98696539e+01 1.62734002e+02 3.49835213e-04 1.02901981e-03 output-viz_mesh_deform_vector/solution/solution-00007 
+ 8 8.419762048275e+06 1.535502078241e+06 664 6367 2817 18 51 51 287 -9.59766858e+01 4.12710808e+01 3.72125976e-04 1.07984916e-03 output-viz_mesh_deform_vector/solution/solution-00008 
+ 9 9.867759013013e+06 1.447996964738e+06 664 6367 2817 18 50 51 278 -6.18940490e+01 1.62395845e+02 3.24365405e-04 8.82505921e-04 output-viz_mesh_deform_vector/solution/solution-00009 
+10 1.164736414080e+07 1.779605127790e+06 664 6367 2817 20 52 54 294 -1.04234886e+02 4.65706457e+01 3.44908971e-04 9.38776024e-04 output-viz_mesh_deform_vector/solution/solution-00010 

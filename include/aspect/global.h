@@ -1,22 +1,16 @@
-/*
-  Copyright (C) 2011 - 2026 by the authors of the ASPECT code.
-
-  This file is part of ASPECT.
-
-  ASPECT is free software; you can redistribute it and/or modify
-  it under the terms of the GNU General Public License as published by
-  the Free Software Foundation; either version 2, or (at your option)
-  any later version.
-
-  ASPECT is distributed in the hope that it will be useful,
-  but WITHOUT ANY WARRANTY; without even the implied warranty of
-  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-  GNU General Public License for more details.
-
-  You should have received a copy of the GNU General Public License
-  along with ASPECT; see the file LICENSE.  If not see
-  <http://www.gnu.org/licenses/>.
-*/
+// ------------------------------------------------------
+//
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// SPDX-FileCopyrightText: Copyright (C) 2011-2026 by the ASPECT authors.
+//
+// This file is part of ASPECT.
+//
+// Detailed license information governing the source code and
+// contributions can be found in the folder LICENSES and in
+// LICENSE and CONTRIBUTING.md at the top level directory.
+//
+// ------------------------------------------------------
 
 
 #ifndef _aspect_global_h
@@ -267,27 +261,33 @@ namespace aspect
   namespace LinearAlgebra
   {
 #ifdef ASPECT_USE_TPETRA
+#ifdef ASPECT_USE_TPETRA_GPU
+    using TrilinosMemorySpace = MemorySpace::Default;
+#else
+    using TrilinosMemorySpace = MemorySpace::Host;
+#endif
+
     /**
      * Typedef for the vector type used.
      */
-    using Vector = dealii::LinearAlgebra::TpetraWrappers::Vector<double>;
+    using Vector = dealii::LinearAlgebra::TpetraWrappers::Vector<double, TrilinosMemorySpace>;
 
     /**
      * Typedef for the type used to describe vectors that consist of multiple
      * blocks.
      */
-    using BlockVector = dealii::LinearAlgebra::TpetraWrappers::BlockVector<double>;
+    using BlockVector = dealii::LinearAlgebra::TpetraWrappers::BlockVector<double, TrilinosMemorySpace>;
 
     /**
      * Typedef for the sparse matrix type used.
      */
-    using SparseMatrix = dealii::LinearAlgebra::TpetraWrappers::SparseMatrix<double>;
+    using SparseMatrix = dealii::LinearAlgebra::TpetraWrappers::SparseMatrix<double, TrilinosMemorySpace>;
 
     /**
      * Typedef for the type used to describe sparse matrices that consist of
      * multiple blocks.
      */
-    using BlockSparseMatrix = dealii::LinearAlgebra::TpetraWrappers::BlockSparseMatrix<double>;
+    using BlockSparseMatrix = dealii::LinearAlgebra::TpetraWrappers::BlockSparseMatrix<double, TrilinosMemorySpace>;
 #else
     /**
      * Typedef for the vector type used.

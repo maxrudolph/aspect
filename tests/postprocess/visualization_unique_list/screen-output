@@ -1,0 +1,16 @@
+
+
+
+Exception 'ExcMessage("The list of strings for the parameter " "'Postprocess/Visualization/List of output variables' contains entries more than once. " "This is not allowed. Please check your parameter file.")' on rank 0 on processing: 
+
+An error occurred in file <visualization.cc> in function
+(line in output replaced by default.sh script)
+The violated condition was: 
+    Utilities::has_unique_entries(viz_names)
+Additional information: 
+    The list of strings for the parameter 'Postprocess/Visualization/List
+    of output variables' contains entries more than once. This is not
+    allowed. Please check your parameter file.
+
+Stacktrace:
+(rest of the output replaced by default.sh script)

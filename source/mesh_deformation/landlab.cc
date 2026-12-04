@@ -1,22 +1,16 @@
-/*
-  Copyright (C) 2025 - 2026 by the authors of the ASPECT code.
-
-  This file is part of ASPECT.
-
-  ASPECT is free software; you can redistribute it and/or modify
-  it under the terms of the GNU General Public License as published by
-  the Free Software Foundation; either version 2, or (at your option)
-  any later version.
-
-  ASPECT is distributed in the hope that it will be useful,
-  but WITHOUT ANY WARRANTY; without even the implied warranty of
-  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-  GNU General Public License for more details.
-
-  You should have received a copy of the GNU General Public License
-  along with ASPECT; see the file LICENSE.  If not see
-  <http://www.gnu.org/licenses/>.
- */
+// ------------------------------------------------------
+//
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// SPDX-FileCopyrightText: Copyright (C) 2025-2026 by the ASPECT authors.
+//
+// This file is part of ASPECT.
+//
+// Detailed license information governing the source code and
+// contributions can be found in the folder LICENSES and in
+// LICENSE and CONTRIBUTING.md at the top level directory.
+//
+// ------------------------------------------------------
 
 
 #include <aspect/mesh_deformation/landlab.h>
@@ -158,12 +152,18 @@ namespace aspect
         {
           if (!this_rank_runs_landlab)
             {
-              // This rank does not participate, so we don't own any evaluation points:
+              // This rank does not participate, so we don't own any evaluation points.
+              // Enter/leave the same timer sections in the same order as the
+              // participating-rank branch below.
+              this->get_computing_timer().enter_subsection("Landlab: Create Grid");
+              this->get_computing_timer().leave_subsection("Landlab: Create Grid");
+
               std::vector<Point<dim>> surface_points;
               this->set_evaluation_points(surface_points);
               return;
             }
 
+          this->get_computing_timer().enter_subsection("Landlab: Create Grid");
           {
             // set_mesh_information: call with None
             PyObject *pArgs = PyTuple_Pack(1, Py_None);
@@ -187,6 +187,7 @@ namespace aspect
             if (dim == 3 && is_spherical)
               pgrid_z = PythonHelper::call_python_function(pModule, "get_grid_z", pArgs);
             Py_DECREF(pArgs);
+            this->get_computing_timer().leave_subsection("Landlab: Create Grid");
 
             // Create a C++ view of the numpy arrays
             const ArrayView<double> data_x = PythonHelper::numpy_to_array_view(pgrid_x);
@@ -311,7 +312,10 @@ namespace aspect
           // update_until() returns the change in the topography, which we convert to a mesh
           // velocity in ASPECT.
           PyObject *pArgs  = PyTuple_Pack(2, pDict_solution, pDict_auxiliary);
+
+          this->get_computing_timer().enter_subsection("Landlab: update");
           PyObject *pValue = PythonHelper::call_python_function(pModule, "update_until", pArgs);
+          this->get_computing_timer().leave_subsection("Landlab: update");
 
           // Remove these python objects from memory.
           Py_DECREF(pDict_solution);
@@ -338,6 +342,11 @@ namespace aspect
             }
           // Remove the python object from memory.
           Py_DECREF(pValue);
+        }
+      else
+        {
+          this->get_computing_timer().enter_subsection("Landlab: update");
+          this->get_computing_timer().leave_subsection("Landlab: update");
         }
 
       // Produce debug output as a vtu file
@@ -474,7 +483,9 @@ namespace aspect
       if (this_rank_runs_landlab)
         {
           PyObject *pArgs  = PyTuple_Pack(1, PyLong_FromLong(dim));
+          this->get_computing_timer().enter_subsection("Landlab: Run initial_topography");
           PyObject *pValue = PythonHelper::call_python_function(pModule, "get_initial_topography", pArgs);
+          this->get_computing_timer().leave_subsection("Landlab: Run initial_topography");
           Py_DECREF(pArgs);
           ArrayView<double> data = PythonHelper::numpy_to_array_view(pValue);
 
@@ -491,6 +502,11 @@ namespace aspect
               initial_deformation[i] = data[i] * topography_direction;
             }
           Py_DECREF(pValue);
+        }
+      else
+        {
+          this->get_computing_timer().enter_subsection("Landlab: Run initial_topography");
+          this->get_computing_timer().leave_subsection("Landlab: Run initial_topography");
         }
 
       // 2. Interpolate deformation into a DoF vector:
@@ -521,6 +537,70 @@ namespace aspect
       (void) mesh_deformation_dof_handler;
       (void) boundary_indicator;
       (void) constraints;
+#endif
+    }
+
+
+
+    template <int dim>
+    void
+    Landlab<dim>::save (std::map<std::string, std::string> &status_strings) const
+    {
+#ifdef ASPECT_WITH_LANDLAB
+      if (this_rank_runs_landlab)
+        {
+          const unsigned int checkpoint_id = this->get_checkpoint_id();
+          const std::string checkpoint_directory = this->get_output_directory() + "/landlab_checkpoints/";
+
+          PyObject *pDict = PyDict_New();
+          PyDict_SetItemString(pDict, "Current checkpoint ID", PyLong_FromLong(checkpoint_id));
+          PyDict_SetItemString(pDict, "Output directory", PyUnicode_FromString(checkpoint_directory.c_str()));
+
+          PyObject *pArgs = PyTuple_Pack(1,
+                                         pDict
+                                        );
+          Py_DECREF(pDict);
+          PyObject *pValue = PythonHelper::call_python_function(pModule, "checkpoint_model_grid", pArgs);
+          Py_DECREF(pArgs);
+          Py_DECREF(pValue);
+          status_strings["Landlab Checkpoint ID"] = std::to_string(checkpoint_id);
+        }
+#else
+      (void)status_strings;
+#endif
+    }
+
+
+    template <int dim>
+    void
+    Landlab<dim>::load (const std::map<std::string, std::string> &status_strings)
+    {
+#ifdef ASPECT_WITH_LANDLAB
+      if (this_rank_runs_landlab)
+        {
+          AssertThrow(status_strings.find("Landlab Checkpoint ID") != status_strings.end(),
+                      ExcMessage("Trying to load data for Landlab from a checkpoint, but no data seems to have been written."));
+
+          // Check to see whether ASPECT is restarting from a user defined checkpoint, or from the most recent checkpoint.
+          const unsigned int resume_checkpoint_id = this->get_parameters().resume_checkpoint_id == 0 ?
+                                                    std::stoi(status_strings.at("Landlab Checkpoint ID")) :
+                                                    this->get_parameters().resume_checkpoint_id;
+          const std::string checkpoint_directory = this->get_output_directory() + "/landlab_checkpoints/";
+
+          PyObject *pDict = PyDict_New();
+          PyDict_SetItemString(pDict, "Output directory", PyUnicode_FromString(checkpoint_directory.c_str()));
+          PyDict_SetItemString(pDict, "Resume checkpoint ID", PyLong_FromLong(resume_checkpoint_id));
+
+          PyObject *pArgs = PyTuple_Pack(1,
+                                         pDict
+                                        );
+          Py_DECREF(pDict);
+          PyObject *pValue = PythonHelper::call_python_function(pModule, "load_model_grid", pArgs);
+          Py_DECREF(pArgs);
+          Py_DECREF(pValue);
+        }
+#else
+      (void)status_strings;
 #endif
     }
 

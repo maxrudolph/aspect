@@ -1,22 +1,16 @@
-/*
-  Copyright (C) 2011 - 2026 by the authors of the ASPECT code.
-
-  This file is part of ASPECT.
-
-  ASPECT is free software; you can redistribute it and/or modify
-  it under the terms of the GNU General Public License as published by
-  the Free Software Foundation; either version 2, or (at your option)
-  any later version.
-
-  ASPECT is distributed in the hope that it will be useful,
-  but WITHOUT ANY WARRANTY; without even the implied warranty of
-  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-  GNU General Public License for more details.
-
-  You should have received a copy of the GNU General Public License
-  along with ASPECT; see the file LICENSE.  If not see
-  <http://www.gnu.org/licenses/>.
-*/
+// ------------------------------------------------------
+//
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// SPDX-FileCopyrightText: Copyright (C) 2011-2026 by the ASPECT authors.
+//
+// This file is part of ASPECT.
+//
+// Detailed license information governing the source code and
+// contributions can be found in the folder LICENSES and in
+// LICENSE and CONTRIBUTING.md at the top level directory.
+//
+// ------------------------------------------------------
 
 #ifndef _aspect_simulator_solver_stokes_matrix_free_local_smoothing_h
 #define _aspect_simulator_solver_stokes_matrix_free_local_smoothing_h
@@ -165,6 +159,30 @@ namespace aspect
        * equation data like viscosity to be able to apply the operators.
        */
       std::size_t get_cell_data_memory_consumption() const override;
+
+      /**
+       * Return the velocity DoFHandler used by the multigrid hierarchy.
+       */
+      const DoFHandler<dim> &get_velocity_multigrid_dof_handler() const
+      {
+        return dof_handler_v;
+      }
+
+      /**
+       * Return the velocity constraints used by the multigrid hierarchy.
+       */
+      const MGConstrainedDoFs &get_velocity_multigrid_constraints() const
+      {
+        return mg_constrained_dofs_A_block;
+      }
+
+      /**
+       * Return the velocity transfer used by the multigrid hierarchy.
+       */
+      const MGTransferType<dim,GMGNumberType> &get_velocity_multigrid_transfer() const
+      {
+        return mg_transfer_A_block;
+      }
 
     private:
       /**

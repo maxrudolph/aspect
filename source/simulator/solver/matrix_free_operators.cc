@@ -1,22 +1,16 @@
-/*
-  Copyright (C) 2018 - 2026 by the authors of the ASPECT code.
-
-  This file is part of ASPECT.
-
-  ASPECT is free software; you can redistribute it and/or modify
-  it under the terms of the GNU General Public License as published by
-  the Free Software Foundation; either version 2, or (at your option)
-  any later version.
-
-  ASPECT is distributed in the hope that it will be useful,
-  but WITHOUT ANY WARRANTY; without even the implied warranty of
-  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-  GNU General Public License for more details.
-
-  You should have received a copy of the GNU General Public License
-  along with ASPECT; see the file LICENSE.  If not see
-  <http://www.gnu.org/licenses/>.
- */
+// ------------------------------------------------------
+//
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// SPDX-FileCopyrightText: Copyright (C) 2018-2026 by the ASPECT authors.
+//
+// This file is part of ASPECT.
+//
+// Detailed license information governing the source code and
+// contributions can be found in the folder LICENSES and in
+// LICENSE and CONTRIBUTING.md at the top level directory.
+//
+// ------------------------------------------------------
 
 #include <algorithm>
 #include <aspect/simulator/solver/stokes_matrix_free.h>
@@ -44,6 +38,7 @@
 #include <deal.II/grid/manifold.h>
 
 #include <deal.II/matrix_free/tools.h>
+#include <deal.II/lac/sparsity_tools.h>
 
 namespace aspect
 {
@@ -1018,6 +1013,52 @@ namespace aspect
     velocity.evaluate (EvaluationFlags::gradients);
     this->inner_cell_operation(velocity);
     velocity.integrate(EvaluationFlags::gradients);
+  }
+
+
+
+  template <int dim, int degree_v, typename number>
+  void
+  MatrixFreeStokesOperators::ABlockOperator<dim,degree_v,number>
+  ::cell_operation_local(FEEvaluation<dim,
+                         degree_v,
+                         degree_v+1,
+                         dim,
+                         number> &velocity) const
+  {
+    velocity.evaluate(EvaluationFlags::gradients);
+    this->inner_cell_operation(velocity);
+    velocity.integrate(EvaluationFlags::gradients);
+  }
+
+
+
+  template <int dim, int degree_v, typename number>
+  void
+  MatrixFreeStokesOperators::ABlockOperator<dim,degree_v,number>::assemble_system_matrix(LinearAlgebra::SparseMatrix &system_matrix) const
+  {
+    const auto &matrix_free = *this->get_matrix_free();
+    const auto &dof_handler = matrix_free.get_dof_handler(0);
+    const auto &constraints = matrix_free.get_affine_constraints(0);
+
+    const auto communicator = matrix_free.get_task_info().communicator;
+    const IndexSet locally_relevant = DoFTools::extract_locally_relevant_dofs(dof_handler);
+    LinearAlgebra::DynamicSparsityPattern dsp(locally_relevant);
+    DoFTools::make_sparsity_pattern(dof_handler, dsp, constraints, false,
+                                    Utilities::MPI::this_mpi_process(communicator));
+    SparsityTools::distribute_sparsity_pattern(dsp, dof_handler.locally_owned_dofs(),
+                                               communicator, locally_relevant);
+
+    system_matrix.reinit(dof_handler.locally_owned_dofs(), dsp, communicator);
+    MatrixFreeTools::compute_matrix(
+      matrix_free,
+      constraints,
+      system_matrix,
+      &ABlockOperator::cell_operation_local,
+      this,
+      /*dof_handler_index=*/0,
+      /*quadrature_index=*/0,
+      /*first_selected_component=*/0);
   }
 
 

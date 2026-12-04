@@ -1,22 +1,16 @@
-/*
-  Copyright (C) 2011 - 2026 by the authors of the ASPECT code.
-
-  This file is part of ASPECT.
-
-  ASPECT is free software; you can redistribute it and/or modify
-  it under the terms of the GNU General Public License as published by
-  the Free Software Foundation; either version 2, or (at your option)
-  any later version.
-
-  ASPECT is distributed in the hope that it will be useful,
-  but WITHOUT ANY WARRANTY; without even the implied warranty of
-  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-  GNU General Public License for more details.
-
-  You should have received a copy of the GNU General Public License
-  along with ASPECT; see the file LICENSE.  If not see
-  <http://www.gnu.org/licenses/>.
-*/
+// ------------------------------------------------------
+//
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// SPDX-FileCopyrightText: Copyright (C) 2011-2026 by the ASPECT authors.
+//
+// This file is part of ASPECT.
+//
+// Detailed license information governing the source code and
+// contributions can be found in the folder LICENSES and in
+// LICENSE and CONTRIBUTING.md at the top level directory.
+//
+// ------------------------------------------------------
 
 #include <algorithm>
 #include <aspect/geometry_model/spherical_shell.h>
@@ -933,6 +927,93 @@ namespace aspect
               1.);
             }
         }
+    }
+
+
+
+    template <int dim>
+    void
+    SphericalShell<dim>::make_periodicity_constraints_on_level(
+      const DoFHandler<dim> &dof_handler,
+      const unsigned int level,
+      AffineConstraints<double> &constraints) const
+    {
+      if (!periodic)
+        return;
+
+#if DEAL_II_VERSION_GTE(9,9,0)
+      const FullMatrix<double> rotation_matrix =
+        phi_periodicity_rotation_matrix<dim>(phi);
+      const types::boundary_id left_boundary =
+        this->translate_symbolic_boundary_name_to_id("left");
+      const types::boundary_id right_boundary =
+        this->translate_symbolic_boundary_name_to_id("right");
+
+      for (const auto &[first_cell, second_cell] :
+           dof_handler.get_triangulation().get_periodic_face_map())
+        {
+          if (first_cell.first->is_artificial_on_level()
+              || second_cell.first.first->is_artificial_on_level()
+              || first_cell.first->level() != static_cast<int>(level)
+              || second_cell.first.first->level() != static_cast<int>(level))
+            continue;
+
+          const types::boundary_id first_boundary =
+            first_cell.first->face(first_cell.second)->boundary_id();
+          const types::boundary_id second_boundary =
+            second_cell.first.first
+            ->face(second_cell.first.second)
+            ->boundary_id();
+
+          if (!((first_boundary == left_boundary
+                 && second_boundary == right_boundary)
+                || (first_boundary == right_boundary
+                    && second_boundary == left_boundary)))
+            continue;
+
+          const auto first_face =
+            first_cell.first
+            ->as_dof_handler_level_iterator(dof_handler)
+            ->face(first_cell.second);
+          const auto second_face =
+            second_cell.first.first
+            ->as_dof_handler_level_iterator(dof_handler)
+            ->face(second_cell.first.second);
+
+          const auto &left_face =
+            first_boundary == left_boundary ? first_face : second_face;
+          const auto &right_face =
+            first_boundary == left_boundary ? second_face : first_face;
+
+          if (dof_handler.get_fe().n_components() == 1)
+            DoFTools::make_periodicity_constraints_on_level(
+              left_face,
+              right_face,
+              level,
+              constraints,
+              ComponentMask(),
+              second_cell.second);
+          else
+            DoFTools::make_periodicity_constraints_on_level(
+              left_face,
+              right_face,
+              level,
+              constraints,
+              ComponentMask(),
+              second_cell.second,
+              rotation_matrix,
+            {0});
+        }
+#else
+      (void)dof_handler;
+      (void)level;
+      (void)constraints;
+      AssertThrow(false,
+                  ExcMessage("Rotated periodicity with local-smoothing GMG requires "
+                             "deal.II 9.9 or greater. Rebuild ASPECT "
+                             "with a supported deal.II version, or use block AMG "
+                             "or GMG with global coarsening."));
+#endif
     }
 
 

@@ -1,22 +1,16 @@
-/*
-  Copyright (C) 2011 - 2026 by the authors of the ASPECT code.
-
-  This file is part of ASPECT.
-
-  ASPECT is free software; you can redistribute it and/or modify
-  it under the terms of the GNU General Public License as published by
-  the Free Software Foundation; either version 2, or (at your option)
-  any later version.
-
-  ASPECT is distributed in the hope that it will be useful,
-  but WITHOUT ANY WARRANTY; without even the implied warranty of
-  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-  GNU General Public License for more details.
-
-  You should have received a copy of the GNU General Public License
-  along with ASPECT; see the file LICENSE.  If not see
-  <http://www.gnu.org/licenses/>.
-*/
+// ------------------------------------------------------
+//
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// SPDX-FileCopyrightText: Copyright (C) 2011-2026 by the ASPECT authors.
+//
+// This file is part of ASPECT.
+//
+// Detailed license information governing the source code and
+// contributions can be found in the folder LICENSES and in
+// LICENSE and CONTRIBUTING.md at the top level directory.
+//
+// ------------------------------------------------------
 
 #ifndef _aspect_simulator_solver_stokes_matrix_free_global_coarsening_h
 #define _aspect_simulator_solver_stokes_matrix_free_global_coarsening_h
@@ -173,6 +167,30 @@ namespace aspect
 
     private:
       /**
+       * Methods for solving the velocity block on the coarsest GMG level.
+       */
+      enum class VelocityCoarseSolver
+      {
+        /**
+         * Apply the Chebyshev smoother configured for the coarse level.
+         */
+        chebyshev,
+        /**
+         * Apply one AMG V-cycle.
+         */
+        amg,
+        /**
+         * Solve with CG preconditioned by AMG V-cycles.
+         */
+        cg_amg
+      };
+
+      /**
+       * The velocity coarse solver selected in the parameter file.
+       */
+      VelocityCoarseSolver velocity_coarse_solver;
+
+      /**
        * Evaluate the MaterialModel to query information like the viscosity and
        * project this viscosity to the multigrid hierarchy. Also queries
        * other parameters like pressure scaling.
@@ -195,6 +213,11 @@ namespace aspect
        * vmult of different matrices, solver IDR with the cheap preconditioner, etc.
        */
       bool do_timings;
+
+      /**
+       * Minimum global number of active cells on the coarsest mesh used by GMG.
+       */
+      unsigned int minimum_coarse_cells;
 
       /**
        * The max/min of the evaluated viscosities.
@@ -244,15 +267,15 @@ namespace aspect
 
       /**
        * Return a mapping that is valid on the (repartitioned copies of the)
-       * level triangulations of the global coarsening hierarchy. The
-       * simulator mapping can be a MappingQCache, which caches geometry
-       * information for the cells of the simulator triangulation only and
-       * must not be evaluated on other triangulations. In that case an
-       * equivalent manifold-based mapping is built (and stored in
-       * #level_triangulation_mapping); otherwise the simulator mapping is
-       * returned.
+       * triangulation at @p level of the global coarsening hierarchy. When
+       * mesh deformation is active, this is the corresponding mapping from
+       * the mesh deformation handler. The simulator mapping can otherwise be
+       * a MappingQCache, which caches geometry information for the cells of
+       * the simulator triangulation only and must not be evaluated on other
+       * triangulations. In that case an equivalent manifold-based mapping is
+       * built and stored in #level_triangulation_mapping.
        */
-      const Mapping<dim> &get_level_triangulation_mapping();
+      const Mapping<dim> &get_level_triangulation_mapping(const unsigned int level);
 
       /**
        * Storage for the mapping returned by

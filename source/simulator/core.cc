@@ -1,22 +1,16 @@
-/*
-  Copyright (C) 2011 - 2026 by the authors of the ASPECT code.
-
-  This file is part of ASPECT.
-
-  ASPECT is free software; you can redistribute it and/or modify
-  it under the terms of the GNU General Public License as published by
-  the Free Software Foundation; either version 2, or (at your option)
-  any later version.
-
-  ASPECT is distributed in the hope that it will be useful,
-  but WITHOUT ANY WARRANTY; without even the implied warranty of
-  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-  GNU General Public License for more details.
-
-  You should have received a copy of the GNU General Public License
-  along with ASPECT; see the file LICENSE.  If not see
-  <http://www.gnu.org/licenses/>.
-*/
+// ------------------------------------------------------
+//
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// SPDX-FileCopyrightText: Copyright (C) 2011-2026 by the ASPECT authors.
+//
+// This file is part of ASPECT.
+//
+// Detailed license information governing the source code and
+// contributions can be found in the folder LICENSES and in
+// LICENSE and CONTRIBUTING.md at the top level directory.
+//
+// ------------------------------------------------------
 
 
 #include <aspect/simulator.h>
@@ -1837,12 +1831,18 @@ namespace aspect
         }
 
 
-      // Possibly store data of plugins associated with cells
-      signals.pre_refinement_store_user_data(triangulation);
+      // Finish periodic synchronization and mesh smoothing before preparing
+      // solution transfer; either operation can change the other's flags.
+      if (parameters.stokes_solver_type == Parameters<dim>::StokesSolverType::block_gmg
+          && parameters.stokes_gmg_type == Parameters<dim>::StokesGMGType::local_smoothing
+          && !triangulation.get_periodic_face_map().empty())
+        {
+          exchange_refinement_flags();
+          prepare_periodic_refinement();
+        }
+      else
+        triangulation.prepare_coarsening_and_refinement();
 
-      exchange_refinement_flags();
-
-      triangulation.prepare_coarsening_and_refinement();
       bool any_flags_set = false;
       {
         for (const auto &cell:dof_handler.active_cell_iterators())
@@ -1861,6 +1861,9 @@ namespace aspect
           computing_timer.leave_subsection("Refine mesh structure, part 1");
           return;
         }
+
+      // Possibly store data of plugins associated with cells
+      signals.pre_refinement_store_user_data(triangulation);
 
       system_trans.prepare_for_coarsening_and_refinement(x_system);
 
@@ -1947,14 +1950,20 @@ namespace aspect
 
           mesh_deformation_trans->interpolate (system_tmp);
 
-          mesh_deformation->mesh_vertex_constraints.distribute (distributed_mesh_displacements);
-          mesh_deformation->mesh_displacements = distributed_mesh_displacements;
+          // During initial pre-refinements we do not want to distribute the
+          // mesh deformation as this will result in the initial coarse mesh solution
+          // being interpolated onto the adaptively refined mesh.
+          if (pre_refinement_step >= parameters.initial_adaptive_refinement)
+            {
+              mesh_deformation->mesh_vertex_constraints.distribute (distributed_mesh_displacements);
+              mesh_deformation->mesh_displacements = distributed_mesh_displacements;
 
-          mesh_deformation->mesh_vertex_constraints.distribute (distributed_old_mesh_displacements);
-          mesh_deformation->old_mesh_displacements = distributed_old_mesh_displacements;
+              mesh_deformation->mesh_vertex_constraints.distribute (distributed_old_mesh_displacements);
+              mesh_deformation->old_mesh_displacements = distributed_old_mesh_displacements;
 
-          mesh_deformation->mesh_vertex_constraints.distribute (distributed_initial_topography);
-          mesh_deformation->initial_topography = distributed_initial_topography;
+              mesh_deformation->mesh_vertex_constraints.distribute (distributed_initial_topography);
+              mesh_deformation->initial_topography = distributed_initial_topography;
+            }
         }
 
       // Possibly load data of plugins associated with cells
@@ -2016,7 +2025,18 @@ namespace aspect
 
     // Compute the reactions of compositional fields and temperature in case of operator splitting.
     if (parameters.use_operator_splitting)
-      compute_reactions ();
+      {
+        std::vector<AdvectionField> advection_fields;
+        // First add the temperature field
+        advection_fields.push_back(AdvectionField::temperature());
+        // Then add all compositional fields that are not tracked by particles.
+        for (unsigned int c=0; c<introspection.n_compositional_fields; ++c)
+          {
+            if (parameters.compositional_field_methods[c] != Parameters<dim>::AdvectionFieldMethod::particles)
+              advection_fields.push_back(AdvectionField::composition(c));
+          }
+        compute_reactions (advection_fields);
+      }
 
     try
       {
@@ -2230,6 +2250,11 @@ namespace aspect
 
             exchange_refinement_flags();
 
+            if (parameters.stokes_solver_type == Parameters<dim>::StokesSolverType::block_gmg
+                && parameters.stokes_gmg_type == Parameters<dim>::StokesGMGType::local_smoothing
+                && !triangulation.get_periodic_face_map().empty())
+              prepare_periodic_refinement();
+
             triangulation.execute_coarsening_and_refinement();
             if (MappingQCache<dim> *map = dynamic_cast<MappingQCache<dim>*>(&(*mapping)))
               map->initialize(MappingQGeneric<dim>(4), triangulation);
@@ -2423,6 +2448,8 @@ namespace aspect
     pcout << resource_output.str();
 
     CitationInfo::print_info_block (pcout);
+
+    signals.post_simulator_run(*this);
   }
 }
 

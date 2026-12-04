@@ -1,20 +1,16 @@
-# Copyright (C) 2013 - 2026 by the authors of the ASPECT code.
+# ------------------------------------------------------
+#
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# SPDX-FileCopyrightText: Copyright (C) 2013-2026 by the ASPECT authors.
 #
 # This file is part of ASPECT.
 #
-# ASPECT is free software; you can redistribute it and/or modify
-# it under the terms of the GNU General Public License as published by
-# the Free Software Foundation; either version 2, or (at your option)
-# any later version.
+# Detailed license information governing the source code and
+# contributions can be found in the folder LICENSES and in
+# LICENSE and CONTRIBUTING.md at the top level directory.
 #
-# ASPECT is distributed in the hope that it will be useful,
-# but WITHOUT ANY WARRANTY; without even the implied warranty of
-# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-# GNU General Public License for more details.
-#
-# You should have received a copy of the GNU General Public License
-# along with ASPECT; see the file doc/COPYING.  If not see
-# <http://www.gnu.org/licenses/>.
+# ------------------------------------------------------
 
 cmake_minimum_required(VERSION 3.13.4)
 project(aspect CXX)
@@ -95,6 +91,7 @@ endif()
 set(ASPECT_MAX_NUM_PARTICLE_SYSTEMS 2 CACHE STRING "The maximum number of particle systems supported at runtime.")
 
 set(ASPECT_USE_TPETRA OFF CACHE BOOL "If ON, use Tpetra packages in Trilinos. Requires a Trilinos with Tpetra support and deal.II version 9.8.0 or newer.")
+set(ASPECT_USE_TPETRA_GPU OFF CACHE BOOL "Experimental: If ON, use the default memory space in Trilinos, which if Trilinos was compiled with GPU support will be on the GPU. Requires Trilinos with Tpetra and GPU support and deal.II version 9.9.0 or newer.")
 
 
 # ##############################################################################
@@ -190,7 +187,22 @@ else()
   endif()
 endif()
 
+if (ASPECT_USE_TPETRA_GPU AND NOT ASPECT_USE_TPETRA)
+        message(SEND_ERROR
+            "\n-- Tpetra GPU support is only available if Tpetra support is enabled!\n"
+            )
+      set(_DEALII_GOOD OFF)
+endif()
+
+if (ASPECT_USE_TPETRA_GPU AND (NOT ${DEAL_II_PACKAGE_VERSION} VERSION_GREATER_EQUAL 9.9.0))
+        message(SEND_ERROR
+            "\n-- Tpetra GPU support is only available for deal.II version 9.9.0 and newer!\n"
+            )
+      set(_DEALII_GOOD OFF)
+endif()
+
 message(STATUS "Using ASPECT_USE_TPETRA = '${ASPECT_USE_TPETRA}'")
+message(STATUS "Using ASPECT_USE_TPETRA_GPU = '${ASPECT_USE_TPETRA_GPU}'")
 
 if(NOT DEAL_II_WITH_SUNDIALS)
     message(SEND_ERROR
@@ -374,6 +386,7 @@ endif()
 
 # WorldBuilder
 set(ASPECT_WITH_WORLD_BUILDER ON CACHE BOOL "Whether to enable compiling aspect with the Geodynamic World Builder.")
+
 message(STATUS "Using ASPECT_WITH_WORLD_BUILDER = '${ASPECT_WITH_WORLD_BUILDER}'")
 if(ASPECT_WITH_WORLD_BUILDER)
   # Check whether we can find the WorldBuilder.
@@ -400,11 +413,11 @@ if(ASPECT_WITH_WORLD_BUILDER)
     # if we configured with 0.5.0 before, we have a stray include file here. delete it.
     file(REMOVE "${CMAKE_BINARY_DIR}/include/world_builder/config.h")
 
-    set(WB_ENABLE_TESTS OFF)
-    set(WB_ENABLE_APPS OFF)
-    set(WB_ENABLE_HELPER_TARGETS OFF)
-    set(WB_ENABLE_PYTHON OFF)
-    set(WB_MAKE_FORTRAN_WRAPPER OFF)
+    set(WB_ENABLE_TESTS OFF CACHE BOOL "Disabled when building with ASPECT" FORCE)
+    set(WB_ENABLE_APPS OFF CACHE BOOL "Disabled when building with ASPECT" FORCE)
+    set(WB_ENABLE_HELPER_TARGETS OFF CACHE BOOL "Disabled when building with ASPECT" FORCE)
+    set(WB_ENABLE_PYTHON OFF CACHE BOOL "Disabled when building with ASPECT" FORCE)
+    set(WB_MAKE_FORTRAN_WRAPPER OFF CACHE BOOL "Disabled when building with ASPECT" FORCE)
 
     # First for debug mode...
     if(${ASPECT_BUILD_DEBUG} STREQUAL "ON")
@@ -625,6 +638,14 @@ if(ASPECT_PRECOMPILE_HEADERS AND CMAKE_CXX_COMPILER_ID MATCHES "Intel")
   # Intel 19.1 produces internal compiler errors inside bundled boost with
   # precompiled headers, so we deactivate it:
   set(ASPECT_PRECOMPILE_HEADERS OFF CACHE BOOL "" FORCE)
+endif()
+
+if (ASPECT_UNITY_BUILD AND ASPECT_USE_TPETRA_GPU)
+  # nvcc has problems because handler.cc instantiates a class whose members are instantiated again explicitly
+  # in other files. Unity builds may put these files in the same compilation unit. gcc accepts this as valid,
+  # but at least nvcc V13.4.92 does not.
+  # Prevent the problem by excluding handler.cc from the unity build.
+  set_property(SOURCE "${CMAKE_SOURCE_DIR}/source/volume_of_fluid/handler.cc" PROPERTY SKIP_UNITY_BUILD_INCLUSION TRUE )
 endif()
 
 

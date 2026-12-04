@@ -1,22 +1,16 @@
-/*
-  Copyright (C) 2014 - 2026 by the authors of the ASPECT code.
-
-  This file is part of ASPECT.
-
-  ASPECT is free software; you can redistribute it and/or modify
-  it under the terms of the GNU General Public License as published by
-  the Free Software Foundation; either version 2, or (at your option)
-  any later version.
-
-  ASPECT is distributed in the hope that it will be useful,
-  but WITHOUT ANY WARRANTY; without even the implied warranty of
-  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-  GNU General Public License for more details.
-
-  You should have received a copy of the GNU General Public License
-  along with ASPECT; see the file LICENSE.  If not see
-  <http://www.gnu.org/licenses/>.
- */
+// ------------------------------------------------------
+//
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// SPDX-FileCopyrightText: Copyright (C) 2014-2026 by the ASPECT authors.
+//
+// This file is part of ASPECT.
+//
+// Detailed license information governing the source code and
+// contributions can be found in the folder LICENSES and in
+// LICENSE and CONTRIBUTING.md at the top level directory.
+//
+// ------------------------------------------------------
 
 
 #include <aspect/mesh_deformation/parallel_unstructured_interface.h>
@@ -39,6 +33,8 @@ namespace aspect
                                              AffineConstraints<double> &mesh_velocity_constraints,
                                              const std::set<types::boundary_id> &boundary_ids) const
     {
+      this->get_computing_timer().enter_subsection("Parallel Unstructured Interface: update velocity");
+
       // First compute a (global) vector that has the correct ASPECT solution at all boundary nodes.
       const std::vector<std::vector<double>> aspect_surface_solution = evaluate_aspect_solution_at_points();
 
@@ -80,6 +76,7 @@ namespace aspect
                                                          v_interpolated_ghosted(index));
               }
         }
+      this->get_computing_timer().leave_subsection("Parallel Unstructured Interface: update velocity");
     }
 
 
@@ -88,6 +85,8 @@ namespace aspect
     ParallelUnstructuredInterface<dim>::
     set_evaluation_points (const std::vector<Point<dim>> &evaluation_points)
     {
+      this->get_computing_timer().enter_subsection("Parallel Unstructured Interface: setup communication");
+
       // First, save a copy of the points at which we need the solution,
       // among other reasons so that we can track that input arguments
       // for later function calls describe the same number of points.
@@ -265,6 +264,7 @@ namespace aspect
         this->evaluation_points.clear();
         this->remote_point_evaluator.reset();
       });
+      this->get_computing_timer().leave_subsection("Parallel Unstructured Interface: setup communication");
     }
 
 
