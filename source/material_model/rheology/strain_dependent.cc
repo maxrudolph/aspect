@@ -633,6 +633,11 @@ namespace aspect
                              const bool plastic_yielding,
                              MaterialModel::MaterialModelOutputs<dim> &out) const
       {
+        // Nothing to do without a strain weakening mechanism that tracks the strain in
+        // compositional fields (the finite strain tensor is handled in
+        // compute_finite_strain_reaction_terms()).
+        if (weakening_mechanism == none || weakening_mechanism == finite_strain_tensor)
+          return;
 
         // If strain weakening is used, overwrite the first reaction term,
         // which represents the second invariant of the (plastic) strain tensor.
