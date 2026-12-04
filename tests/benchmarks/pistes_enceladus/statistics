@@ -1,0 +1,31 @@
+# 1: Time step number
+# 2: Time (years)
+# 3: Time step size (years)
+# 4: Number of mesh cells
+# 5: Number of Stokes degrees of freedom
+# 6: Number of temperature degrees of freedom
+# 7: Number of degrees of freedom for all compositions
+# 8: Number of nonlinear iterations
+# 9: Iterations for temperature solver
+# 10: Iterations for composition solver 1
+# 11: Iterations for composition solver 2
+# 12: Iterations for composition solver 3
+# 13: Iterations for composition solver 4
+# 14: Iterations for composition solver 5
+# 15: Iterations for composition solver 6
+# 16: Model domain volume (m^3)
+# 17: Minimal temperature (K)
+# 18: Average temperature (K)
+# 19: Maximal temperature (K)
+# 20: Average nondimensional temperature (K)
+# 21: Minimal pressure (Pa)
+# 22: Average pressure (Pa)
+# 23: Maximal pressure (Pa)
+# 24: Minimum topography (m)
+# 25: Maximum topography (m)
+0 6.132252856741e+04 0.000000000000e+00 16 959 297 2592 3   0  0  0  0  0  0  0 1.53530420e+07 1.00000000e+02 1.90342811e+02 2.70000000e+02 5.31428301e-01  1.14856342e+00  1.02418778e+05 2.04859834e+05 5.82076609e-11 5.82076609e-11 
+1 6.156752856741e+04 2.450000000000e+02 16 959 297 2592 9 128 13 12 13 12 12 13 1.53832575e+07 1.00000000e+02 1.89694515e+02 2.70000000e+02 5.27614795e-01 -1.67169943e+05  4.70697485e+04 2.06646860e+05 2.40063679e-01 2.40063679e-01 
+2 6.181379868168e+04 2.462701142696e+02 16 959 297 2592 9 108 11 12 10 11 12 12 1.54141187e+07 1.00000000e+02 1.89094395e+02 2.70000000e+02 5.24084676e-01 -3.36471408e+05  2.22147470e+03 2.08169487e+05 5.00631514e-01 5.00631514e-01 
+3 6.206105387640e+04 2.472551947267e+02 16 959 297 2592 6  77  6  7  8  7  6  7 1.54454371e+07 1.00000000e+02 1.88540650e+02 2.70000000e+02 5.20827354e-01 -4.89512199e+05 -3.46247859e+04 2.09507536e+05 7.75071516e-01 7.75071516e-01 
+4 6.230929809191e+04 2.482442155056e+02 16 959 297 2592 6  76  7  7  7  7  6  7 1.54772065e+07 1.00000000e+02 1.88024552e+02 2.70000000e+02 5.17791481e-01 -6.25198808e+05 -6.56233857e+04 2.10712316e+05 1.06278623e+00 1.06278623e+00 
+5 6.255853528428e+04 2.492371923676e+02 16 959 297 2592 6  74  6  7  7  7  7  6 1.55094029e+07 1.00000000e+02 1.87539175e+02 2.70000000e+02 5.14936326e-01 -7.59015032e+05 -9.23283882e+04 2.11820753e+05 1.36179029e+00 1.36179029e+00 

@@ -1,0 +1,14 @@
+Fixed: The `thermoelastic compression' formulation of the mass
+conservation equation approximated the advective part of the material
+derivative of the pressure, $(\mathbf{u}-\mathbf{u}_\text{mesh}) \cdot
+\nabla p$, as hydrostatic, with $\nabla p \approx \rho \mathbf{g}$. Where
+the mesh moves through an elastic lid, for example in an ice shell that
+thickens by freezing at its base, the pressure gradient differs strongly from
+$\rho \mathbf{g}$, and the approximation overestimated the compression of the
+material: in the PISTES Enceladus benchmark the ocean overpressure after
+1 Myr was 14% too large, and the stress maximum in the lid too deep. The
+term now uses the pressure gradient of the current linearization point, and
+the benchmark agrees with PISTES. A new test, benchmarks/pistes_enceladus,
+checks this term.
+<br>
+(Max Rudolph, 2026/12/03)

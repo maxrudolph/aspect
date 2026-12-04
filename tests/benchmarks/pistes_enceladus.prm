@@ -1,0 +1,26 @@
+# A short, coarse version of the PISTES Enceladus benchmark: a thickening
+# viscoelastic ice shell on a closed, freezing ocean, with the thermoelastic
+# compression formulation. The base of the mesh moves with the freezing
+# front, so the mesh moves through the material and through the stresses
+# that build up in the lid. The test checks the advective pressure term of
+# the thermoelastic compression formulation, which uses the pressure
+# gradient (and not the hydrostatic approximation rho g), through the
+# overpressure of the ocean in the screen output.
+
+include $ASPECT_SOURCE_DIR/benchmarks/thermoelasticity/pistes/pistes_enceladus.prm
+
+subsection Termination criteria
+  set Termination criteria = end step
+  set End step             = 5
+end
+
+subsection Geometry model
+  subsection Chunk
+    set Radius repetitions = 16
+  end
+end
+
+subsection Postprocess
+  set List of postprocessors = domain volume statistics, temperature statistics, \
+                               pressure statistics, topography
+end

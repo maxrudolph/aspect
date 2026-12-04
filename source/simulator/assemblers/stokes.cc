@@ -856,7 +856,7 @@ namespace aspect
 
       // assemble the terms of:
       // $ -\nabla \cdot \mathbf{u}
-      //   - \kappa \rho \mathbf{g} \cdot \mathbf{u}
+      //   - \kappa \nabla p^{*} \cdot \mathbf{u}
       //   + \alpha \nabla T \cdot \mathbf{u}
       //   - \frac{\kappa}{\Delta t} p
       //   = - \frac{\kappa}{\Delta t} p^{n}
@@ -869,9 +869,18 @@ namespace aspect
       // this is because we negate the entire equation to make sure we get
       // -div(u) as the adjoint operator of grad(p).
       //
-      // The advective terms are treated implicitly. Lagging them in the
-      // nonlinear iteration (i.e., putting them on the right-hand side with
-      // the velocity of the previous iteration) can make the iteration
+      // Here $p^{*}$ is the pressure of the current linearization point. The
+      // pressure gradient is not approximated as hydrostatic
+      // ($\rho \mathbf{g}$): with a deforming mesh the mesh moves through the
+      // material (for example through the ice that freezes onto the base of
+      // a thickening shell), and in an elastic lid the pressure gradient
+      // differs strongly from $\rho \mathbf{g}$, so the hydrostatic
+      // approximation of $(\mathbf{u}-\mathbf{u}_\text{mesh}) \cdot \nabla p$
+      // gets the compression of the material wrong.
+      //
+      // The advective terms are treated implicitly in the velocity. Lagging
+      // them in the nonlinear iteration (i.e., putting them on the
+      // right-hand side with the velocity of the previous iteration) can make the iteration
       // diverge, for example for the soft uniform radial expansion mode of a
       // thin spherical shell.
 
@@ -917,20 +926,15 @@ namespace aspect
                 scratch.phi_u[i_stokes] = scratch.finite_element_values[introspection.extractors.velocities].value (i, q);
             }
 
-          const Tensor<1,dim>
-          gravity = this->get_gravity_model().gravity_vector (scratch.finite_element_values.quadrature_point(q));
-
           const double compressibility = scratch.material_model_outputs.compressibilities[q];
           const double thermal_alpha = scratch.material_model_outputs.thermal_expansion_coefficients[q];
-          const double density = scratch.material_model_outputs.densities[q];
           const double temperature = scratch.material_model_inputs.temperature[q];
           const double JxW = scratch.finite_element_values.JxW(q);
 
-          // The advective pressure derivative (approximated as hydrostatic)
-          // and the advective temperature derivative are linear in the
-          // velocity relative to the mesh, with the coefficient vector
+          // The advective pressure and temperature derivatives are linear in
+          // the velocity relative to the mesh, with the coefficient vector
           const Tensor<1,dim> advection_coefficient =
-            - compressibility * density * gravity
+            - compressibility * scratch.material_model_inputs.pressure_gradient[q]
             + thermal_alpha * scratch.temperature_gradients[q];
 
           const double rhs_value =

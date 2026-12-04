@@ -197,9 +197,14 @@ namespace aspect
      * discretized with a backward Euler step and treated implicitly, which
      * adds the term $-\frac{\kappa}{\Delta t} p$ to the pressure-pressure
      * block of the Stokes system and gives the pressure an elastic memory
-     * through the pressure of the previous time step. The advective part of
-     * the pressure derivative is approximated as
-     * $\rho \mathbf{g} \cdot \mathbf{u}$, and the temperature terms use the
+     * through the pressure of the previous time step. The advective parts of
+     * the material derivatives,
+     * $(\mathbf{u}-\mathbf{u}_\text{mesh}) \cdot \nabla p$ and
+     * $(\mathbf{u}-\mathbf{u}_\text{mesh}) \cdot \nabla T$, are implicit in
+     * the velocity and use the pressure and temperature gradients of the
+     * current linearization point. The pressure gradient is not approximated
+     * as hydrostatic, because where the mesh moves through an elastic lid it
+     * differs strongly from $\rho \mathbf{g}$. The temperature terms use the
      * temperature of the current linearization point and of the previous
      * time step. All terms are skipped in the first time step, where no time
      * step size is defined yet.
