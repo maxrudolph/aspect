@@ -285,8 +285,8 @@ namespace aspect
             return normalized_spherical_normal;
           }
 
-        // Otherwise the face is a "vertical" face of constant longitude or
-        // (in 3d) constant latitude, and its normal vector is the direction
+        // Otherwise, if the face is a "vertical" face of constant longitude
+        // or (in 3d) constant latitude, its normal vector is the direction
         // of the gradient of that coordinate. We compute it analytically
         // rather than with the machinery of the base class: that one builds
         // the normal from the vectors between 'p' and the vertices of the
@@ -296,21 +296,27 @@ namespace aspect
         // the undeformed one: a mesh that has moved radially by more than a
         // cell height then gets wrong normal vectors on the side boundaries.
         //
-        // Find the angular coordinate that is constant on the face.
+        // Find the chart coordinate that is constant on the face, comparing
+        // the spreads of the coordinates of the vertices as lengths (the
+        // angles multiplied by the radius). A face of constant radius in the
+        // chart, which is not "horizontal" in the test above because of
+        // initial topography, is left to the base class.
         std::array<Point<dim>, max_n_vertices_per_face> chart_vertices;
         for (unsigned int i = 0; i < face->n_vertices(); ++i)
           chart_vertices[i] = this->pull_back(face->vertex(i));
 
-        unsigned int constant_coordinate = 1;
-        if (dim == 3)
-          {
-            std::array<double, 2> spread {};
-            for (unsigned int c = 1; c < 3; ++c)
-              for (unsigned int i = 1; i < face->n_vertices(); ++i)
-                spread[c-1] = std::max(spread[c-1],
-                                       std::abs(chart_vertices[i][c] - chart_vertices[0][c]));
-            constant_coordinate = (spread[0] <= spread[1] ? 1 : 2);
-          }
+        std::array<double, dim> spread {};
+        for (unsigned int c = 0; c < dim; ++c)
+          for (unsigned int i = 1; i < face->n_vertices(); ++i)
+            spread[c] = std::max(spread[c],
+                                 std::abs(chart_vertices[i][c] - chart_vertices[0][c]));
+        for (unsigned int c = 1; c < dim; ++c)
+          spread[c] *= chart_vertices[0][0];
+
+        const unsigned int constant_coordinate =
+          std::distance(spread.begin(), std::min_element(spread.begin(), spread.end()));
+        if (constant_coordinate == 0)
+          return Manifold<dim>::normal_vector(face, p);
 
         double constant_value = 0;
         for (unsigned int i = 0; i < face->n_vertices(); ++i)
