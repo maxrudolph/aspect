@@ -65,3 +65,15 @@ the laptop (December 2026):
 - Repeat the closed-ocean chunk run to 15 Myr with the default mapping
   order and compare it with the order-1 run
   (`output-stefan_te_chunk_closed_ocean_m1` on shasta).
+- The Stokes solves use the direct solver (`Stokes solver type = direct
+  solver`, set in `stefan/stefan_convection_onset.prm` and inherited by the
+  chunk and the other Stefan models). Investigate the iterative solvers
+  instead: block AMG (`block AMG`) and geometric multigrid (`block GMG`).
+  Things to check: whether they converge with the elastic and free
+  surface stabilization terms, the viscosity contrast of the Arrhenius
+  rheology, and the moving Stefan base (GMG needs the viscosity on the
+  multigrid levels and supports only some material models and boundary
+  conditions); how the nonlinear residual behaves, since the direct
+  solver's round-off floors it at 1e-5 to 1e-4; and the cost per time step
+  against the direct solver, especially in 3D, where the direct solver
+  will not scale.
