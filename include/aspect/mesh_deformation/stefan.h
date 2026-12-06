@@ -302,6 +302,12 @@ namespace aspect
         bool include_flow_velocity;
 
         /**
+         * Whether to make the front velocity linear (d-linear in 3d) along
+         * each face of the boundary, see the documentation of the parameter.
+         */
+        bool use_linear_front_velocity_on_faces;
+
+        /**
          * Whether to add the linearization of the boundary load to the
          * Stokes system, and the density of the material outside the
          * boundary.

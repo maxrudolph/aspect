@@ -77,13 +77,12 @@ subsection Boundary velocity model
   set Tangential velocity boundary indicators = west, east
 end
 
-# The default mapping order of the mesh deformation (auto, which is 4 for
-# the curved chunk) makes the Stefan base unstable after a few time steps:
-# warm ice flows in through the base and the time step collapses. A linear
-# mapping is stable, as in ../pistes/pistes_enceladus.prm.
+# The mesh deformation uses the default mapping order (auto, which is 4 for
+# the curved chunk). The Stefan base is stable with it because the plugin
+# makes the front velocity linear along each face (`Use linear front velocity
+# on faces', the default).
 subsection Mesh deformation
   set Mesh deformation boundary indicators = outer: free surface, inner: stefan
-  set Mesh deformation mapping order       = 1
 end
 
 subsection Boundary traction model

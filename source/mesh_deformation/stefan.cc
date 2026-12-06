@@ -456,6 +456,53 @@ namespace aspect
 
       output.reinit (mesh_locally_owned, mesh_locally_relevant, this->get_mpi_communicator());
       output = dist_solution;
+
+      // Make the front velocity d-linear on each face of the boundary: the
+      // dofs that are not on vertices take the value that the d-linear
+      // interpolation of the vertex values has at their support points.
+      // The projection above gives the mid-edge dofs of a quadratic mesh
+      // deformation element slightly different values than the vertex dofs.
+      // A mapping of order 1 does not see that difference, but the Laplace
+      // problem for the mesh velocity in the interior does, so the cells next
+      // to the boundary then grow or shrink much faster than the others; a
+      // higher order mapping does see it, and the boundary becomes unstable.
+      if (use_linear_front_velocity_on_faces)
+        {
+          const FiniteElement<dim> &mesh_fe = mesh_deformation_dof_handler.get_fe();
+          const unsigned int dofs_per_vertex = mesh_fe.n_dofs_per_vertex();
+          const unsigned int n_face_vertices = GeometryInfo<dim>::vertices_per_face;
+          const unsigned int n_vertex_dofs = n_face_vertices * dofs_per_vertex;
+          std::vector<types::global_dof_index> face_dof_indices (mesh_fe.n_dofs_per_face());
+
+          for (const auto &mesh_cell : mesh_deformation_dof_handler.active_cell_iterators())
+            if (mesh_cell->is_locally_owned() || mesh_cell->is_ghost())
+              for (const unsigned int face_no : mesh_cell->face_indices())
+                if (mesh_cell->face(face_no)->at_boundary()
+                    &&
+                    stefan_boundary_ids.find(mesh_cell->face(face_no)->boundary_id()) != stefan_boundary_ids.end())
+                  {
+                    mesh_cell->face(face_no)->get_dof_indices (face_dof_indices);
+                    const std::vector<Point<dim-1>> &support_points = mesh_fe.get_unit_face_support_points(face_no);
+
+                    for (unsigned int i=n_vertex_dofs; i<face_dof_indices.size(); ++i)
+                      if (mesh_locally_owned.is_element(face_dof_indices[i]))
+                        {
+                          const unsigned int component = mesh_fe.face_system_to_component_index(i, face_no).first;
+                          double value = 0.0;
+                          for (unsigned int v=0; v<n_face_vertices; ++v)
+                            for (unsigned int k=0; k<dofs_per_vertex; ++k)
+                              if (mesh_fe.face_system_to_component_index(v*dofs_per_vertex+k, face_no).first == component)
+                                value += GeometryInfo<dim-1>::d_linear_shape_function (support_points[i], v)
+                                         * output[face_dof_indices[v*dofs_per_vertex+k]];
+                          dist_solution[face_dof_indices[i]] = value;
+                        }
+                  }
+
+          dist_solution.compress (VectorOperation::insert);
+          // Hanging nodes on the boundary follow the new values on the coarse side.
+          mass_matrix_constraints.distribute (dist_solution);
+          output = dist_solution;
+        }
     }
 
 
@@ -810,6 +857,21 @@ namespace aspect
                              "order accurate: it moves the front with the velocity computed "
                              "from the temperature at the start of the time step, and becomes "
                              "unstable at the scale of the mesh if the time step is too long.");
+          prm.declare_entry ("Use linear front velocity on faces", "true",
+                             Patterns::Bool (),
+                             "Whether to make the front velocity linear (d-linear in 3d) "
+                             "along each face of the boundary. The front velocity is the L2 "
+                             "projection of the normal front velocity onto the mesh deformation "
+                             "element, which is quadratic for the usual Stokes velocity degree. "
+                             "The projection gives the dofs that are not on vertices slightly "
+                             "different values than the vertex dofs, and that difference grows "
+                             "with time. With a mesh deformation mapping of order 1, which only "
+                             "sees the vertices, the cells next to the boundary then stretch "
+                             "much faster than the other cells as the boundary moves; with a "
+                             "higher order mapping the boundary becomes unstable. If true, the "
+                             "dofs that are not on vertices take the values of the linear "
+                             "interpolation of the vertex values, so that the boundary moves "
+                             "consistently with the interior and with any mapping order.");
           prm.declare_entry ("Heat flux method", "consistent boundary flux",
                              Patterns::Selection ("consistent boundary flux|temperature gradient"),
                              "How to compute the heat flux conducted into the domain at the "
@@ -919,6 +981,7 @@ namespace aspect
           else
             time_stepping = FrontTimeStepping::forward_Euler;
 
+          use_linear_front_velocity_on_faces = prm.get_bool ("Use linear front velocity on faces");
           if (prm.get ("Heat flux method") == "consistent boundary flux")
             heat_flux_method = HeatFluxMethod::consistent_boundary_flux;
           else
