@@ -1044,6 +1044,14 @@ namespace aspect
     Assert(!this->get_parameters().include_melt_transport
            || this->introspection().variable("compaction pressure").block_index == 1, ExcNotImplemented());
 
+    // Solve the singular system for translations in the nullspace instead
+    // of using the constraint from Simulator::setup_nullspace_constraints().
+    const auto &translation_modes = A_block_matrix.get_nullspace_modes();
+    const std::vector<types::global_dof_index> translation_constrained_dofs
+      = MatrixFreeStokesOperators::NullspaceTranslations::make_rhs_consistent(distributed_stokes_rhs.block(0),
+                                                                              translation_modes,
+                                                                              this->get_current_constraints());
+
     // create a completely distributed vector that will be used for
     // the scaled and denormalized solution and later used as a
     // starting guess for the linear solver
@@ -1488,6 +1496,11 @@ namespace aspect
                                            solver_control_cheap,
                                            solver_control_expensive);
 
+    // Apply the constraint from Simulator::setup_nullspace_constraints():
+    MatrixFreeStokesOperators::NullspaceTranslations::apply_constraints(solution_copy.block(0),
+                                                                        translation_modes,
+                                                                        translation_constrained_dofs);
+
     // distribute hanging node and other constraints
     solution_copy.update_ghost_values();
     internal::ChangeVectorTypes::copy(distributed_stokes_solution,solution_copy);
@@ -1848,10 +1861,24 @@ namespace aspect
   {
     this->get_computing_timer().enter_subsection("Build Stokes preconditioner");
 
+    // Regularize the level operators for translations in their nullspace,
+    // and the active A block for the translations removed by the user.
+    std::vector<unsigned int> all_components(dim);
+    std::iota(all_components.begin(), all_components.end(), 0U);
+
     for (auto l = min_level; l <= max_level; ++l)
       {
         mg_matrices_Schur_complement[l].compute_diagonal();
         mg_matrices_A_block[l].compute_diagonal();
+        mg_matrices_A_block[l].set_translation_nullspace(all_components);
+      }
+
+    const std::vector<unsigned int> removed_components
+      = MatrixFreeStokesOperators::NullspaceTranslations::get_removed_translation_components(this->get_parameters().nullspace_removal, dim);
+    if (removed_components.size() > 0)
+      {
+        A_block_matrix.compute_diagonal();
+        A_block_matrix.set_translation_nullspace(removed_components);
       }
     this->get_computing_timer().leave_subsection("Build Stokes preconditioner");
   }

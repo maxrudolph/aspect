@@ -1,0 +1,15 @@
+Fixed: The matrix-free GMG Stokes solver converged very slowly or failed
+in boxes with periodic boundaries. The local smoothing level operators now
+include the periodicity constraints of the multigrid levels, so that they
+match the transfer operators and the active level operator. In addition,
+rigid translations that are in the nullspace of the velocity block (for
+example in a box that is periodic in x and has tangential velocity boundary
+conditions at the top and bottom) are now handled explicitly by both GMG
+variants: the level operators are regularized for these modes, which avoids
+failing eigenvalue estimates for the Chebyshev smoother, and if the
+translation is removed from the nullspace, the solver now solves the singular
+but consistent system and applies the constraint on the translation
+afterwards. This reduces the number of GMRES iterations from more than 200
+to about 20 in a periodic box with a strong lid.
+<br>
+(Max Rudolph, 2026/12/08)

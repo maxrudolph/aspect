@@ -381,8 +381,12 @@ namespace aspect
        * Fill the given @p constraints with constraints coming from the velocity boundary
        * conditions that do not change over time. This function is used by
        * setup_dofs();
+       *
+       * If @p add_nullspace_constraints is true, also add the constraints
+       * from setup_nullspace_constraints().
        */
-      void compute_initial_velocity_boundary_constraints (AffineConstraints<double> &constraints);
+      void compute_initial_velocity_boundary_constraints (AffineConstraints<double> &constraints,
+                                                          const bool add_nullspace_constraints = true);
 
       /**
        * Fill the given @p constraints with constraints coming from the velocity boundary
