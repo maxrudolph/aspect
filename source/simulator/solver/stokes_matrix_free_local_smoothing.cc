@@ -74,7 +74,7 @@ namespace aspect
               satisfied = false;
           }
 
-      return Utilities::MPI::logical_and(satisfied, mpi_communicator);
+      return !Utilities::MPI::logical_or(!satisfied, mpi_communicator);
     }
   }
 
