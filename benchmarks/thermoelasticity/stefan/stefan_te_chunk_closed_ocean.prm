@@ -80,9 +80,14 @@ end
 # The mesh deformation uses the default mapping order (auto, which is 4 for
 # the curved chunk). The Stefan base is stable with it because the plugin
 # makes the front velocity linear along each face (`Use linear front velocity
-# on faces', the default).
+# on faces', the default), and because the mesh velocity is made bilinear in
+# each cell (`Use d-linear mesh velocity in cells'). Without the latter the
+# cells next to the base are curved by the mesh displacement, the pressure
+# cannot represent the hydrostatic pressure on them exactly, and the base
+# develops a sawtooth after about 2.75 Myr (see ../TODO.md).
 subsection Mesh deformation
   set Mesh deformation boundary indicators = outer: free surface, inner: stefan
+  set Use d-linear mesh velocity in cells  = true
 end
 
 subsection Boundary traction model

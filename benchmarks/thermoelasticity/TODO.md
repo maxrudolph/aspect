@@ -2,8 +2,9 @@
 
 ## Sawtooth instability of the Stefan base with a higher-order mapping
 
-**Status:** open. The fix below (linear front velocity on faces) delays
-it, but with a mapping of order 2 or 4 the base still goes unstable.
+**Status:** fixed (fast test case) by `Mesh deformation / Use d-linear
+mesh velocity in cells` (December 2026), see the end of this section.
+The full closed-ocean chunk with the fix is still to be run.
 
 ### What we saw
 
@@ -59,19 +60,67 @@ with mapping order 1. On 4 ranks on shasta (December 2026):
   second difference of the radial mesh velocity at the base vertices
   falls from 4e-4 to about 5e-10 m/yr.
 
-### Candidate mechanism (not tested)
+### Which parts are needed (fast case, order 4, 4 ranks on shasta)
 
-A tilted face feels a pressure force along the base, which drives the
-tangential velocity at its mid-edge point. Mid-edge velocities of
-opposite sign on the two faces next to a vertex converge on or diverge
-from it, which gives a radial velocity there. Through `Include flow
-velocity` (u.n in the front velocity) that moves the vertex, which tilts
-the faces further. Tests with the fast case:
+| Variant | Result |
+|---|---|
+| reference | cell inverts after 411 kyr |
+| `Include flow velocity = false` | stable for 1 Myr at dt = 10 kyr |
+| `Maximum time step = 2500` | fails sooner, after 205 kyr |
+| `Linearize boundary load = false` | coupling diverges, dt about 50 yr, fails after 23 kyr |
+| 20 coupling iterations | fails after about 260 kyr |
 
-- `Include flow velocity = false`, with and without
-  `Linearize boundary load`.
-- Measure the pressure force along tilted faces against the mid-edge
-  tangential velocity.
+So the instability comes from the flow velocity in the front velocity,
+and it is not a time stepping instability: the linearization of the
+boundary load (which scales with the time step) only damps it.
+
+### Cause
+
+The Stokes response to a sawtooth on the base (every third base vertex
+10 m higher, straight between vertices, laterally uniform temperature,
+no elasticity; `runs/saw_*.prm` on shasta), flat base subtracted, in
+mm/yr (positive away from the ocean):
+
+| Point on the base | order 1 | order 4 | order 4, d-linear mesh velocity |
+|---|---|---|---|
+| raised vertex | -17.05 | +3.84 | -17.05 |
+| mid-edge of the sloping faces | -8.15 | -22.7 | -8.15 |
+| unraised vertices | +8.42 | -2.02 | +8.42 |
+| mid-edge of the flat face | +16.07 | +45.3 | +16.06 |
+
+At order 4 the flow at the vertices, which is all that the front velocity
+uses (it is linear on each face), has the wrong sign; the restoring flow
+is at the mid-edge points only. The mesh velocity in the interior is the
+solution of a Laplace problem in the Q2 mesh deformation element, and a
+mapping of order 2 or more sees its part that is not bilinear and curves
+the cells (by about 10% of the base displacement in the bottom row). On
+curved cells the Q1 pressure cannot represent the hydrostatic pressure
+exactly; the error, of the order of rho_ice g times the curvature, is
+as large as the force that restores the base topography, (rho_water -
+rho_ice) g times the displacement, which is 11 times smaller than
+rho_ice g times the displacement. At the top surface the restoring force
+and the free surface stabilization scale with rho_ice, so it is not
+affected. The undeformed chunk is not affected either: there the radius
+is linear in the cell coordinates.
+
+Keeping the mid-edge part of the flow velocity in the front velocity (as
+the free surface does) does not help: the coupling iterations diverge
+even at dt = 500 yr and a cell inverts after 3 kyr, because moving the
+mid-edge points curves the cells.
+
+### Fix
+
+`Mesh deformation / Use d-linear mesh velocity in cells` (in
+`source/mesh_deformation/interface.cc`) replaces the mesh velocity at the
+dofs that are not on vertices by the bilinear interpolation of the
+vertex values in each cell, so the displacement adds no curvature to the
+cells, while the mapping still follows the curved geometry. With it the
+sawtooth response at order 4 equals that at order 1 (table above), and
+the fast case at order 4 runs 1 Myr at dt = 10 kyr on the laptop; the
+grid-scale part of the base mesh velocity decays from 2.4e-6 m/yr at
+100 kyr to 2e-10 m/yr at 300 kyr. `stefan_te_chunk_closed_ocean.prm` sets
+it; `stefan_te_chunk_fast_seed_m4.prm` turns it off again to reproduce
+the instability.
 
 ## Stefan base with a higher-order mesh deformation mapping
 

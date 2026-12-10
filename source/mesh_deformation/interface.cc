@@ -426,6 +426,29 @@ namespace aspect
                            "topography but requires a linear solve in each step. The default value of 1 "
                            "applies the entire initial deformation in one step.");
 
+        prm.declare_entry ("Use d-linear mesh velocity in cells", "false",
+                           Patterns::Bool (),
+                           "Whether to make the mesh velocity d-linear (bilinear in 2d, "
+                           "trilinear in 3d) in each cell. The mesh velocity in the interior "
+                           "is the solution of a vector Laplace problem in the mesh "
+                           "deformation element, which is quadratic for the usual Stokes "
+                           "velocity degree. With a mapping of order 2 or more, the parts of "
+                           "it that are not d-linear curve the cells. On curved cells the "
+                           "pressure element cannot represent a hydrostatic pressure, which "
+                           "is linear in the radius or depth, exactly, and the error, which "
+                           "is of the order of the density times gravity times the curvature "
+                           "of the cells, drives a spurious flow. That flow can be larger than "
+                           "the flow that relaxes the topography of a boundary between "
+                           "materials of similar density, for example the base of an ice "
+                           "shell floating on an ocean. If true, the degrees of freedom that "
+                           "are not on vertices take the values of the d-linear interpolation "
+                           "of the vertex values, so that the displacement adds no curvature "
+                           "to the cells, including on the deforming boundaries. The cells "
+                           "still follow the curved boundaries of the geometry (for example "
+                           "the spherical shell or the chunk) through the mapping. Initial "
+                           "topography is not affected. Not implemented for the matrix-free "
+                           "Stokes solver.");
+
         prm.enter_subsection ("Free surface");
         {
           prm.declare_entry("Free surface stabilization theta", "0.5",
@@ -609,6 +632,7 @@ namespace aspect
           }
 
         initial_deformation_substeps = prm.get_integer("Number of initial mesh deformation substeps");
+        use_d_linear_mesh_velocity = prm.get_bool("Use d-linear mesh velocity in cells");
       }
       prm.leave_subsection ();
 
@@ -1122,6 +1146,9 @@ namespace aspect
 
       mesh_velocity_constraints.distribute (solution);
 
+      if (use_d_linear_mesh_velocity && !computing_initial_deformation)
+        make_mesh_velocity_d_linear_in_cells (solution);
+
       // Update the mesh velocity vector
       fs_mesh_velocity = solution;
 
@@ -1141,6 +1168,47 @@ namespace aspect
         }
 
       check_mesh_deformation ();
+    }
+
+
+
+    template <int dim>
+    void MeshDeformationHandler<dim>::make_mesh_velocity_d_linear_in_cells (LinearAlgebra::Vector &mesh_velocity) const
+    {
+      LinearAlgebra::Vector vertex_values (mesh_locally_owned, mesh_locally_relevant,
+                                           this->get_mpi_communicator());
+      vertex_values = mesh_velocity;
+
+      const FiniteElement<dim> &fe = mesh_deformation_dof_handler.get_fe();
+      const unsigned int dofs_per_vertex = fe.n_dofs_per_vertex();
+      const unsigned int n_vertex_dofs = GeometryInfo<dim>::vertices_per_cell * dofs_per_vertex;
+      const std::vector<Point<dim>> &support_points = fe.get_unit_support_points();
+      std::vector<types::global_dof_index> cell_dof_indices (fe.n_dofs_per_cell());
+
+      for (const auto &cell : mesh_deformation_dof_handler.active_cell_iterators())
+        if (cell->is_locally_owned() || cell->is_ghost())
+          {
+            cell->get_dof_indices (cell_dof_indices);
+            for (unsigned int i=n_vertex_dofs; i<cell_dof_indices.size(); ++i)
+              if (mesh_locally_owned.is_element(cell_dof_indices[i]))
+                {
+                  const unsigned int component = fe.system_to_component_index(i).first;
+                  double value = 0.0;
+                  for (unsigned int v=0; v<GeometryInfo<dim>::vertices_per_cell; ++v)
+                    for (unsigned int k=0; k<dofs_per_vertex; ++k)
+                      if (fe.system_to_component_index(v*dofs_per_vertex+k).first == component)
+                        value += GeometryInfo<dim>::d_linear_shape_function (support_points[i], v)
+                                 * vertex_values[cell_dof_indices[v*dofs_per_vertex+k]];
+                  mesh_velocity[cell_dof_indices[i]] = value;
+                }
+          }
+      mesh_velocity.compress (VectorOperation::insert);
+
+      // Hanging nodes follow the new values on the coarse side.
+      AffineConstraints<double> hanging_node_constraints (mesh_locally_owned, mesh_locally_relevant);
+      DoFTools::make_hanging_node_constraints (mesh_deformation_dof_handler, hanging_node_constraints);
+      hanging_node_constraints.close();
+      hanging_node_constraints.distribute (mesh_velocity);
     }
 
 
@@ -1205,6 +1273,10 @@ namespace aspect
     template <int dim>
     void MeshDeformationHandler<dim>::compute_mesh_displacements_gmg()
     {
+      AssertThrow (!use_d_linear_mesh_velocity,
+                   ExcNotImplemented("The parameter <Mesh deformation/Use d-linear mesh velocity "
+                                     "in cells> is not implemented for the matrix-free Stokes solver."));
+
       // We use the same polynomial degree for the mesh deformation as for the
       // Stokes velocity. This ensures that we have consistent accuracy between
       // the two physics solvers.

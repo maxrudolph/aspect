@@ -519,6 +519,15 @@ namespace aspect
         void compute_mesh_displacements ();
 
         /**
+         * Replace the values of the mesh velocity at the degrees of freedom
+         * that are not on vertices by the d-linear interpolation of the
+         * vertex values in each cell, see the parameter `Use d-linear mesh
+         * velocity in cells'. @p mesh_velocity is a vector without ghost
+         * entries.
+         */
+        void make_mesh_velocity_d_linear_in_cells (LinearAlgebra::Vector &mesh_velocity) const;
+
+        /**
          * Solve vector Laplacian equation using GMG for internal mesh displacements and update
          * the current displacement vector based on the solution.
          */
@@ -819,6 +828,12 @@ namespace aspect
          * can create.
          */
         unsigned int initial_deformation_substeps;
+
+        /**
+         * Whether the mesh velocity is made d-linear in each cell, see the
+         * parameter `Use d-linear mesh velocity in cells'.
+         */
+        bool use_d_linear_mesh_velocity;
 
         /**
          * True while setup_dofs() is solving for the initial deformation,

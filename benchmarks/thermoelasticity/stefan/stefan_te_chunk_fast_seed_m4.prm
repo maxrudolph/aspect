@@ -12,12 +12,19 @@
 # - a third of the width (24 cells along the base) with the same cell size
 #   (614 m along the base, 325 m radially);
 # - an open ocean, which shows the same growth as the closed one.
-# Compare with stefan_te_chunk_fast_seed_m1.prm (mapping order 1).
+# Compare with stefan_te_chunk_fast_seed_m1.prm (mapping order 1). The
+# instability needs curved cells next to the base, so this test turns off
+# `Use d-linear mesh velocity in cells', which stefan_te_chunk_closed_ocean.prm
+# sets; with it, the seed decays as with mapping order 1.
 include stefan_te_chunk_closed_ocean.prm
 
 set Output directory = output-stefan_te_chunk_fast_seed_m4
 set Start time       = 2760795.268193947
 set End time         = 3760795.268193947
+
+subsection Mesh deformation
+  set Use d-linear mesh velocity in cells = false
+end
 
 subsection Geometry model
   subsection Chunk
