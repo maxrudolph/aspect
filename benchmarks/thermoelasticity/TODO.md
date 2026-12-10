@@ -1,10 +1,83 @@
 # To do
 
+## Sawtooth instability of the Stefan base with a higher-order mapping
+
+**Status:** open. The fix below (linear front velocity on faces) delays
+it, but with a mapping of order 2 or 4 the base still goes unstable.
+
+### What we saw
+
+- The closed-ocean chunk at the default mapping order (4) on shasta
+  stopped at 3.04 Myr (negative Jacobian). The time step had collapsed
+  after about 2.75 Myr, once the shell was about 13 km thick. The same
+  run at order 1 reached 15 Myr.
+- The instability starts as a pattern 3 to 4 cells long along the base
+  and grows into a 2-cell sawtooth: neighbouring faces tilt in opposite
+  directions, the base kinks at the vertices, and the tangential velocity
+  peaks at the mid-edge points, with the sign alternating from face to
+  face (correlation of face tilt rate and mid-edge tangential velocity
+  -0.98 at 2.8 Myr).
+- The base stays C0. Inside each face it is the arc plus a linear
+  displacement, so the normal jumps only at the vertices.
+- The kink growth rate at the base vertices (order 4) was 5e-6 rad/Myr at
+  1.3 Myr, 6e-4 at 2.3 Myr, 1.4e-3 at 2.55 Myr and 8e-2 at 2.8 Myr; at
+  order 1 it stays at 2e-7 to 3e-7 rad/Myr.
+- Variants of the chunk at 1.8 and 2.3 Myr (amplitude of the mid-edge
+  tangential velocity, m/yr):
+
+  | Variant | 1.8 Myr | 2.3 Myr |
+  |---|---|---|
+  | order 4, no elasticity | 1.7e-7 | 3.5e-7 |
+  | order 4, open ocean | 1.8e-7 | 3.2e-7 |
+  | order 2 | 1.7e-7 | 2.3e-7 |
+  | order 1 | 6e-8 | 2.5e-8 |
+  | order 4, no Stefan base | 5.9e-9 | 5.2e-9 |
+
+  So it needs the moving Stefan base and a mapping of order 2 or more.
+  Elasticity and the closed ocean are not the cause.
+- The heat flux through the base shows the same 3 to 4 cell pattern. Its
+  short-wavelength part grows from 1.0e-5 to 2.7e-5 W/m^2 between 1.8 and
+  2.8 Myr at order 4 and stays at about 2e-6 W/m^2 at order 1. With
+  `Heat flux method = temperature gradient` instead of the consistent
+  boundary flux the kink grows faster (2.2e-3 against 5.7e-4 rad/Myr at
+  2.3 Myr), so the consistent boundary flux is not the cause either.
+
+### Fast test case
+
+`stefan/stefan_te_chunk_fast_seed_m4.prm` starts the chunk at the
+thickness where it went unstable (13 km, Stefan profile at 2.76 Myr),
+with a third of the width (24 cells along the base, same cell size), an
+open ocean, and a 0.5 K temperature perturbation just above the base
+with a 3-cell wavelength. `stefan_te_chunk_fast_seed_m1.prm` is the same
+with mapping order 1. On 4 ranks on shasta (December 2026):
+
+- Order 4: the pattern grows from the start. At 100 kyr every third base
+  vertex is 3.6 m higher than its neighbours; at 400 kyr it is about
+  110 m higher and the base velocities are about 1 m/yr. A cell inverts
+  411 kyr after the start (about 11 minutes of run time).
+- Order 1: runs the full 1 Myr at dt = 10 kyr (about 3.5 minutes). The
+  second difference of the radial mesh velocity at the base vertices
+  falls from 4e-4 to about 5e-10 m/yr.
+
+### Candidate mechanism (not tested)
+
+A tilted face feels a pressure force along the base, which drives the
+tangential velocity at its mid-edge point. Mid-edge velocities of
+opposite sign on the two faces next to a vertex converge on or diverge
+from it, which gives a radial velocity there. Through `Include flow
+velocity` (u.n in the front velocity) that moves the vertex, which tilts
+the faces further. Tests with the fast case:
+
+- `Include flow velocity = false`, with and without
+  `Linearize boundary load`.
+- Measure the pressure force along tilted faces against the mid-edge
+  tangential velocity.
+
 ## Stefan base with a higher-order mesh deformation mapping
 
 **Status:** fixed by `Use linear front velocity on faces` (default true) in
-`source/mesh_deformation/stefan.cc`. One question is still open, see the
-end of this section.
+`source/mesh_deformation/stefan.cc`. A slower instability remains, see the
+section above. One question is still open, see the end of this section.
 
 ### What we saw
 

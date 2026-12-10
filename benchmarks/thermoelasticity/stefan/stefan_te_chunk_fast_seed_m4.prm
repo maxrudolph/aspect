@@ -1,0 +1,64 @@
+# Fast test case for the grid-scale instability of the Stefan base with a
+# higher order (here: the default, 4) mapping of the mesh deformation.
+#
+# The closed-ocean chunk develops a sawtooth base (neighbouring faces tilting
+# in opposite directions, with opposite tangential velocities at their
+# mid-edge points) after about 2 Myr, once the shell is about 13 km thick.
+# This test starts there and seeds the mode:
+# - the shell starts 13 km thick, with the Stefan (erf) temperature profile
+#   of that thickness, at the matching time;
+# - a temperature perturbation just above the base with a wavelength of nw
+#   cells (3, the wavelength that grows), vanishing at the base;
+# - a third of the width (24 cells along the base) with the same cell size
+#   (614 m along the base, 325 m radially);
+# - an open ocean, which shows the same growth as the closed one.
+# Compare with stefan_te_chunk_fast_seed_m1.prm (mapping order 1).
+include stefan_te_chunk_closed_ocean.prm
+
+set Output directory = output-stefan_te_chunk_fast_seed_m4
+set Start time       = 2760795.268193947
+set End time         = 3760795.268193947
+
+subsection Geometry model
+  subsection Chunk
+    set Chunk inner radius      = 1548e3
+    set Chunk outer radius      = 1561e3
+    set Chunk minimum longitude = 89.72716295469961
+    set Chunk maximum longitude = 90.27283704530039
+    set Longitude repetitions   = 6
+    set Radius repetitions      = 10
+  end
+end
+
+subsection Boundary traction model
+  subsection Ocean pressure
+    set Use closed ocean = false
+    set Use spherical closed ocean = false
+    set Exclude uniform expansion from free surface stabilization = false
+  end
+end
+
+subsection Initial temperature model
+  subsection Function
+    set Coordinate system   = spherical
+    set Variable names      = r, phi
+    set Function constants  = Ts=100, Tm=273, erf_lambda=0.6260743421900832, \
+                              kappa=1.2268266085059978e-06, \
+                              t0=87122283760223.52, Ro=1561e3, Ri=1548e3, \
+                              phimin=1.5660344220329918, dphi=3.968253968253988e-4, \
+                              dTs=0.5, ls=300, nw=3, \
+                              p=0.3275911, a1=0.254829592, a2=-0.284496736, \
+                              a3=1.421413741, a4=-1.453152027, a5=1.061405429, \
+                              pi=3.141592653589793
+    set Function expression = Ts + (Tm-Ts)/erf_lambda * \
+                              (1 - (1/(1+p*((Ro-r)/(2*sqrt(kappa*t0)))))*(a1 + (1/(1+p*((Ro-r)/(2*sqrt(kappa*t0)))))*(a2 + (1/(1+p*((Ro-r)/(2*sqrt(kappa*t0)))))*(a3 + (1/(1+p*((Ro-r)/(2*sqrt(kappa*t0)))))*(a4 + (1/(1+p*((Ro-r)/(2*sqrt(kappa*t0)))))*a5)))) \
+                                   * exp(-((Ro-r)/(2*sqrt(kappa*t0)))*((Ro-r)/(2*sqrt(kappa*t0))))) \
+                              + dTs*cos(2*pi*(phi-phimin)/(nw*dphi))*((r-Ri)/ls)*exp(-(r-Ri)/ls)
+  end
+end
+
+subsection Postprocess
+  subsection Visualization
+    set Time between graphical output = 2.5e4
+  end
+end
