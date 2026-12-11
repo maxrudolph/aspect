@@ -1,0 +1,60 @@
+# As stefan_te_chunk_closed_ocean.prm (a thermoelastic ice shell with a
+# Stefan base in a 2d chunk of Europa's radius), but the ice also yields
+# plastically, with strain weakening.
+#
+# Without plasticity, the lid goes into tension as the shell thickens: by
+# 11.5 Myr the second invariant of the deviatoric stress is about 5.5 MPa at
+# the surface and about 10 MPa at 2 to 2.5 km depth, and the pressure is
+# negative in the top 3 km. With a cohesion of 1 MPa and a friction angle of
+# 30 degrees, the yield stress in 2d is C cos(phi) + p sin(phi) = 0.87 MPa
+# where p <= 0 (negative pressures are set to zero in the yield stress,
+# `Allow negative pressures in plasticity' = false), so the lid yields
+# early in the run.
+#
+# Strain weakening: the cohesion and the friction angle decrease linearly
+# with the accumulated plastic strain (the compositional field
+# `plastic_strain'), by a factor of 2 between a strain of 0 and 1, to
+# 0.5 MPa and 15 degrees. New ice freezes onto the base with zero plastic
+# strain.
+
+include stefan_te_chunk_closed_ocean.prm
+
+set Output directory = output-stefan_te_chunk_closed_ocean_plastic
+
+subsection Compositional fields
+  set Number of fields = 4
+  set Names of fields  = ve_stress_xx, ve_stress_yy, ve_stress_xy, plastic_strain
+  set Types of fields  = stress, stress, stress, strain
+end
+
+subsection Initial composition model
+  subsection Function
+    set Function expression = 0; 0; 0; 0
+  end
+end
+
+subsection Boundary composition model
+  subsection Function
+    set Function expression = 0; 0; 0; 0
+  end
+end
+
+subsection Material model
+  subsection Visco Plastic
+    set Cohesions                                   = 1e6
+    set Angles of internal friction                 = 30
+
+    set Strain weakening mechanism                  = plastic weakening with plastic strain only
+    set Start plasticity strain weakening intervals = 0
+    set End plasticity strain weakening intervals   = 1
+    set Cohesion strain weakening factors           = 0.5
+    set Friction strain weakening factors           = 0.5
+  end
+end
+
+subsection Postprocess
+  subsection Visualization
+    set List of output variables = heat flux map, material properties, strain rate, \
+                                   named additional outputs
+  end
+end
