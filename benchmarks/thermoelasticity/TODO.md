@@ -2,9 +2,16 @@
 
 ## Sawtooth instability of the Stefan base with a higher-order mapping
 
-**Status:** fixed (fast test case) by `Mesh deformation / Use d-linear
-mesh velocity in cells` (December 2026), see the end of this section.
-The full closed-ocean chunk with the fix is still to be run.
+**Status:** fixed by `Mesh deformation / Use d-linear mesh velocity in
+cells` (December 2026), see the end of this section. With the fix, the
+full closed-ocean chunk at mapping order 4 ran to 15 Myr on shasta
+(28657 steps, 47 hours on 4 ranks). Its time step followed the order-1
+run (onset of convection at about 9.0 Myr instead of 8.3 Myr, then dt of
+about 150-300 years). At 14.8 Myr the near-surface stresses of the two
+runs agree closely (sigma_tt - sigma_rr of about 15 MPa at the surface,
+peaking at 27 MPa at 1.5 km depth); the convection pattern differs (one
+asymmetric cell instead of three plumes) and the shell is 37.4 km thick
+instead of 40.5 km.
 
 ### What we saw
 
