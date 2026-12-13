@@ -2015,7 +2015,18 @@ namespace aspect
             if (coupling_iteration == 0)
               mesh_deformation->execute ();
             else
-              mesh_deformation->repeat_execute ();
+              {
+                mesh_deformation->repeat_execute ();
+
+                // The nonlinear solver schemes restore the particles only
+                // in their second and later nonlinear iterations, but each
+                // coupling iteration starts the nonlinear solver anew.
+                // Restore the particles to the start of the time step, so
+                // that they are not advected (and their properties not
+                // updated) twice.
+                for (auto &particle_manager : particle_managers)
+                  particle_manager.restore_particles();
+              }
 
             // calculate global volume after deforming mesh
             global_volume = GridTools::volume (triangulation, *mapping);
